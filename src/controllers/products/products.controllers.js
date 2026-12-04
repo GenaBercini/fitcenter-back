@@ -3,6 +3,7 @@ import Category from "../../models/Category.js";
 import fs from "fs";
 import path from "path";
 import { Op } from "sequelize";
+import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
 
 // Multer guarda la imagen en uploads/ antes de que corra el controlador
 // Si el producto no se llega a crear, hay que borrarla para no dejar archivos sueltos
@@ -14,6 +15,14 @@ const removeUploadedFile = async (file) => {
         console.error("No se pudo borrar la imagen subida:", err.message);
     }
 };
+
+const responderNombreRepetido = (res, existente) =>
+    res.status(409).json({
+        success: false,
+        msg: existente.disabled
+            ? `Ya existe un producto llamado "${existente.name}" (está deshabilitado). Podés habilitarlo en lugar de crear uno nuevo.`
+            : `Ya existe un producto llamado "${existente.name}".`,
+    });
 
 const productsController = {
     getAllProducts: async (req, res, next) => {
@@ -78,14 +87,69 @@ const productsController = {
             next(error);
         }
     },
-    updateProduct: async (req, res) => {
+    updateProduct: async (req, res, next) => {
         try {
             const { id } = req.params;
             const { name, price, description, stock, active, categoryId, lastImg } = req.body;
             const filename = req.file ? req.file.filename : lastImg;
 
+            if (!id) {
+                await removeUploadedFile(req.file);
+                return res.status(400).json({
+                    success: false,
+                    msg: "Falta el ID del producto"
+                });
+            }
 
-            if (filename != null && lastImg != filename) {
+            const product = await Product.findByPk(id);
+            if (!product) {
+                await removeUploadedFile(req.file);
+                return res.status(404).json({
+                    success: false,
+                    msg: "Producto no encontrado"
+                });
+            }
+
+            if (!name && !price && !description && !stock && !active && !filename && !categoryId) {
+                await removeUploadedFile(req.file);
+                return res.status(400).json({
+                    success: false,
+                    msg: "No hay información para actualizar"
+                });
+            }
+
+            if (name) {
+                const existente = await buscarNombreRepetido(Product, "name", name, id);
+                if (existente) {
+                    await removeUploadedFile(req.file);
+                    return responderNombreRepetido(res, existente);
+                }
+            }
+
+            const categoryFounded = await Category.findByPk(categoryId);
+
+            if (!categoryFounded) {
+                await removeUploadedFile(req.file);
+                return res.status(404).json({
+                    success: false,
+                    msg: "Categoría no encontrada"
+                });
+            }
+
+            // Podriamos validar si son string vacios osea no se cambian todos, solo los que realmente son distintos
+            await product.update({
+                name: typeof name === "string" ? name.trim() : name,
+                img: filename,
+                price,
+                description,
+                stock,
+                disabled: active,
+                categoryId,
+            });
+
+            // Recién ahora que el producto se guardó, se borra la imagen anterior
+            // (antes se borraba al principio, aunque después la edición fallara)
+            if (filename != null && lastImg && lastImg != filename) {
                 const filePath = path.join("uploads", lastImg);
 
                 fs.access(filePath, fs.constants.F_OK, (err) => {
@@ -98,55 +162,13 @@ const productsController = {
                 });
             }
 
-
-            if (!id) {
-                return res.status(400).json({
-                    success: false,
-                    msg: "Falta el ID del producto"
-                });
-            }
-
-            const product = await Product.findByPk(id);
-            if (!product) {
-                return res.status(404).json({
-                    success: false,
-                    msg: "Producto no encontrado"
-                });
-            }
-
-            if (!name && !price && !description && !stock && !active && !filename && !categoryId) {
-                return res.status(400).json({
-                    success: false,
-                    msg: "No hay información para actualizar"
-                });
-            }
-             
-            const categoryFounded = await Category.findByPk(categoryId);
-            
-            if (!categoryFounded) {
-                return res.status(404).json({
-                    success: false,
-                    msg: "Categoría no encontrada"
-                });
-            }
-
-            // Podriamos validar si son string vacios osea no se cambian todos, solo los que realmente son distintos
-            await product.update({
-                name,
-                img: filename,
-                price,
-                description,
-                stock,
-                disabled: active,
-                categoryId,
-            });
-
             res.status(200).json({
                 success: true,
                 msg: "Producto actualizado correctamente",
                 data: product
             });
         } catch (error) {
+            await removeUploadedFile(req.file);
             console.error(error.message);
             next(error);
         }
@@ -175,6 +197,12 @@ const productsController = {
                 });
             }
 
+            const existente = await buscarNombreRepetido(Product, "name", name);
+            if (existente) {
+                await removeUploadedFile(req.file);
+                return responderNombreRepetido(res, existente);
+            }
+
             const categoryFounded = await Category.findByPk(categoryId);
 
             if (!categoryFounded) {
@@ -186,7 +214,7 @@ const productsController = {
             }
 
             const newProduct = await Product.create({
-                name,
+                name: name.trim(),
                 img: filename,
                 price,
                 description,

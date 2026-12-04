@@ -1,13 +1,34 @@
 import Membership from "../../models/Membership.js";
+import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
+
+const responderTipoRepetido = (res, existente) =>
+  res.status(409).json({
+    success: false,
+    message: `Ya existe una membresía llamada "${existente.type}".`,
+  });
+
+// El modelo guarda el precio en monthly_price (que es lo que manda el front).
+// Se acepta también "price" por compatibilidad.
+const leerPrecio = (body) => body.monthly_price ?? body.price;
 
 const membershipsController = {
   createMembership: async (req, res) => {
     try {
-      const { type, price } = req.body;
+      const { type } = req.body;
+      const monthly_price = leerPrecio(req.body);
+
+      if (!type || !String(type).trim() || monthly_price == null || monthly_price === "") {
+        return res
+          .status(400)
+          .json({ success: false, message: "Faltan campos obligatorios" });
+      }
+
+      const existente = await buscarNombreRepetido(Membership, "type", type);
+      if (existente) return responderTipoRepetido(res, existente);
 
       const newMembership = await Membership.create({
-        type,
-        price,
+        type: String(type).trim(),
+        monthly_price,
       });
 
       res.status(201).json(newMembership);
@@ -41,13 +62,24 @@ const membershipsController = {
   updateMembership: async (req, res) => {
     try {
       const { id } = req.params;
-      const { type, price } = req.body;
+      const { type } = req.body;
+      const monthly_price = leerPrecio(req.body);
 
       const membership = await Membership.findByPk(id);
       if (!membership)
         return res.status(404).json({ message: "Membership not found" });
 
-      await membership.update({ type, price });
+      if (type) {
+        const existente = await buscarNombreRepetido(Membership, "type", type, id);
+        if (existente) return responderTipoRepetido(res, existente);
+      }
+
+      // Solo se actualiza lo que vino en el pedido
+      const cambios = {};
+      if (type !== undefined) cambios.type = String(type).trim();
+      if (monthly_price !== undefined) cambios.monthly_price = monthly_price;
+
+      await membership.update(cambios);
       res.json({ message: "Membership updated", membership });
     } catch (error) {
       res.status(500).json({ message: "Error updating membership", error });
