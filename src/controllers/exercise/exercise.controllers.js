@@ -1,4 +1,11 @@
 import Exercise from "../../models/Exercise.js";
+import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
+
+const responderNombreRepetido = (res, existente) =>
+  res.status(409).json({
+    success: false,
+    msg: `Ya existe un ejercicio llamado "${existente.name}".`,
+  });
 
 const exercisesControllers = {
   getAllExercises: async (req, res, next) => {
@@ -62,7 +69,11 @@ const exercisesControllers = {
           msg: "Faltan campos obligatorios",
         });
       }
-      const newExercise = await Exercise.create({ name, typeEx });
+
+      const existente = await buscarNombreRepetido(Exercise, "name", name);
+      if (existente) return responderNombreRepetido(res, existente);
+
+      const newExercise = await Exercise.create({ name: String(name).trim(), typeEx });
 
       res.status(200).json({
         success: true,
@@ -118,7 +129,15 @@ const exercisesControllers = {
         });
       }
 
-      await exercise.update({ name, typeEx });
+      if (name) {
+        const existente = await buscarNombreRepetido(Exercise, "name", name, id);
+        if (existente) return responderNombreRepetido(res, existente);
+      }
+
+      await exercise.update({
+        name: typeof name === "string" ? name.trim() : name,
+        typeEx,
+      });
 
       res.status(200).json({
         success: true,
