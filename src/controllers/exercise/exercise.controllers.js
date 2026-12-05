@@ -1,16 +1,76 @@
 import Exercise from "../../models/Exercise.js";
-import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
+import User from "../../models/User.js";
 
-const responderNombreRepetido = (res, existente) =>
-  res.status(409).json({
+/* ------------------------------------------------------------------ */
+/* Validaciones (las usan el alta y la edición, del admin y del profe) */
+/* ------------------------------------------------------------------ */
+const LIMITES_EJERCICIO = {
+  name: { min: 2, max: 80 },
+  typeEx: { min: 2, max: 40 },
+};
+
+// Saca espacios al principio/final y deja un solo espacio entre palabras
+const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
+
+const SOLO_LETRAS_TIPO = /^[\p{L} ,/-]+$/u; // letras, espacios, comas, guiones y barras
+const TIENE_LETRA = /\p{L}/u;
+
+/**
+ * Devuelve un objeto { campo: "mensaje" } con los errores encontrados.
+ * Con parcial = true solo se validan los campos que vinieron (para editar).
+ */
+const validarEjercicio = ({ name, typeEx }, { parcial = false } = {}) => {
+  const errores = {};
+  const { name: limName, typeEx: limTipo } = LIMITES_EJERCICIO;
+
+  if (!parcial || name !== undefined) {
+    const nombre = limpiar(name);
+    if (!nombre) errores.name = "El nombre del ejercicio es obligatorio";
+    else if (nombre.length < limName.min || nombre.length > limName.max)
+      errores.name = `El nombre debe tener entre ${limName.min} y ${limName.max} caracteres`;
+    else if (!TIENE_LETRA.test(nombre)) errores.name = "El nombre tiene que incluir letras";
+  }
+
+  if (!parcial || typeEx !== undefined) {
+    const tipo = limpiar(typeEx);
+    if (!tipo) errores.typeEx = "El tipo de ejercicio es obligatorio";
+    else if (tipo.length < limTipo.min || tipo.length > limTipo.max)
+      errores.typeEx = `El tipo debe tener entre ${limTipo.min} y ${limTipo.max} caracteres`;
+    else if (!SOLO_LETRAS_TIPO.test(tipo))
+      errores.typeEx = "El tipo solo puede tener letras, espacios, comas, guiones o barras";
+  }
+
+  return errores;
+};
+
+const responderErrores = (res, errores) =>
+  res.status(400).json({
     success: false,
-    msg: `Ya existe un ejercicio llamado "${existente.name}".`,
+    msg: Object.values(errores)[0], // el primero, para mostrarlo en un cartel
+    errors: errores, // todos, por si el front quiere marcarlos campo por campo
   });
+
+// El ejercicio se asocia a un usuario que exista y tenga rol "professor"
+const buscarProfesor = async (professorId) => {
+  const id = Number(professorId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const profesor = await User.findByPk(id);
+  return profesor && profesor.role === "professor" ? profesor : null;
+};
 
 const exercisesControllers = {
   getAllExercises: async (req, res, next) => {
     try {
-      const allExercises = await Exercise.findAll();
+      const allExercises = await Exercise.findAll({
+        include: [
+          {
+            model: User,
+            as: "professor",
+            attributes: ["id", "first_name", "last_name", "email"],
+          },
+        ],
+        order: [["createdAt", "DESC"]],
+      });
 
       if (!allExercises.length) {
         return res.status(400).json({
@@ -62,18 +122,26 @@ const exercisesControllers = {
 
   createExercise: async (req, res, next) => {
     try {
-      const { name, typeEx } = req.body;
-      if (!name || !typeEx) {
-        return res.status(400).json({
-          success: false,
-          msg: "Faltan campos obligatorios",
+      const { name, typeEx, professorId } = req.body;
+
+      const errores = validarEjercicio({ name, typeEx });
+      if (!professorId) errores.professorId = "Elegí el profesor al que pertenece el ejercicio";
+      if (Object.keys(errores).length) return responderErrores(res, errores);
+
+      const profesor = await buscarProfesor(professorId);
+      if (!profesor) {
+        return responderErrores(res, {
+          professorId: "El profesor elegido no existe o no tiene rol de profesor",
         });
       }
 
-      const existente = await buscarNombreRepetido(Exercise, "name", name);
-      if (existente) return responderNombreRepetido(res, existente);
-
-      const newExercise = await Exercise.create({ name: String(name).trim(), typeEx });
+      // El ejercicio queda asociado al profesor (columna professorId).
+      // routineId se completa recién cuando el ejercicio se agrega a una rutina.
+      const newExercise = await Exercise.create({
+        name: limpiar(name),
+        typeEx: limpiar(typeEx),
+        professorId: profesor.id,
+      });
 
       res.status(200).json({
         success: true,
@@ -129,15 +197,15 @@ const exercisesControllers = {
         });
       }
 
-      if (name) {
-        const existente = await buscarNombreRepetido(Exercise, "name", name, id);
-        if (existente) return responderNombreRepetido(res, existente);
-      }
+      const errores = validarEjercicio({ name, typeEx }, { parcial: true });
+      if (Object.keys(errores).length) return responderErrores(res, errores);
 
-      await exercise.update({
-        name: typeof name === "string" ? name.trim() : name,
-        typeEx,
-      });
+      // Solo se actualiza lo que vino en el pedido
+      const cambios = {};
+      if (name !== undefined) cambios.name = limpiar(name);
+      if (typeEx !== undefined) cambios.typeEx = limpiar(typeEx);
+
+      await exercise.update(cambios);
 
       res.status(200).json({
         success: true,

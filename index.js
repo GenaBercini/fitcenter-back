@@ -23,6 +23,7 @@ import cartRouter from "./src/routes/routes.cart.js";
 import contactRoutes from "./src/routes/routes.contact.js";
 import "./cron/resetTurnos.js";
 import stripeController from "./src/controllers/stripe/stripe.controllers.js"
+import { describirServicioDeMail } from "./src/utils/mailer.js";
 
 
 
@@ -78,6 +79,7 @@ server.use(errorHandler);
 
     server.listen(server.get("port"), () => {
       console.log("Servidor corriendo en el puerto", server.get("port"));
+      console.log(describirServicioDeMail());
     });
   } catch (error) {
     console.error('❌ Error conectando a la base de datos:', error);
