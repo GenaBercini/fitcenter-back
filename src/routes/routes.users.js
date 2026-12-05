@@ -5,6 +5,7 @@ const router = Router();
 router.get("/", usersController.getAllUsers);
 router.get("/role/:role", usersController.getUsersByRole);
 router.post("/register", usersController.createUser);
+router.post("/register/resend", usersController.resendConfirmation);
 router.post("/login", usersController.loginUser);
 router.post("/logout", usersController.logoutUser);
 router.get("/session", usersController.sessionUser);

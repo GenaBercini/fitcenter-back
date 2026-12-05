@@ -1,5 +1,5 @@
 import ErrorResponse from "../../utils/errorConstructor.js";
-import { getTransporter, isTestMailer, getPreviewUrl } from "../../utils/mailer.js";
+import { enviarMail } from "../../utils/mailer.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -30,13 +30,10 @@ const contactController = {
     }
 
     try {
-      const transporter = await getTransporter();
-      const info = await transporter.sendMail({
-        from: {
-          name: "FitCenter Web",
-          address: process.env.SMTP_USER || "no-reply@fitcenter.com",
-        },
-        to: process.env.CONTACT_TO || process.env.SMTP_USER || "contacto@fitcenter.com",
+      await enviarMail({
+        fromName: "FitCenter Web",
+        // A quién le llegan los mensajes del formulario
+        to: process.env.CONTACT_TO || process.env.MAIL_FROM || process.env.SMTP_USER || "contacto@fitcenter.com",
         // Al tocar "Responder" en el mail, la respuesta le llega a quien escribió
         replyTo: { name, address: email },
         subject: `Nuevo mensaje de contacto de ${name}`,
@@ -47,10 +44,6 @@ const contactController = {
           <p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>
         `,
       });
-
-      if (isTestMailer()) {
-        console.log("Vista previa del mail de prueba:", getPreviewUrl(info));
-      }
 
       res.status(200).json({ success: true, message: "Mensaje enviado" });
     } catch (error) {

@@ -1,103 +1,253 @@
+import { fn, col, where } from "sequelize";
 import User from "../../models/User.js";
 import {
   supabase,
   updateUserImage,
   createUserImage,
+  deleteUserImage,
 } from "../../../config/supabase.config.js";
 import stripe from "../../../config/stripe.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
+import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
 
+/* ------------------------------------------------------------------ */
+/* Registro: reglas y ayudas                                           */
+/* ------------------------------------------------------------------ */
+export const IMAGEN_POR_DEFECTO =
+  "https://cgkwvxeecaiaejwsuurm.supabase.co/storage/v1/object/public/user-images/public/4b194a8e-e783-4d30-8da4-3719363e89a8.png";
+
+// Roles que alguien puede elegir al registrarse solo (admin se crea desde el dashboard)
+const ROLES_REGISTRO = ["client", "professor", "instructor"];
+
+const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
+
+const REGLAS = {
+  email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+  nombre: /^[\p{L}' -]{2,50}$/u,
+  telefono: /^[0-9]{7,15}$/,
+  matricula: /^[A-Za-z0-9-]{2,30}$/,
+};
+
+// Misma regla que el front: 6 caracteres, 2 mayúsculas y un número
+const passwordValida = (p) =>
+  typeof p === "string" && p.length >= 6 && (p.match(/[A-Z]/g) || []).length >= 2 && /[0-9]/.test(p);
+
+const validarRegistro = (d) => {
+  const errores = {};
+  if (!REGLAS.email.test(d.email)) errores.email = "El email no es válido";
+  if (!passwordValida(d.password))
+    errores.password = "La contraseña debe tener 6 caracteres, 2 mayúsculas y un número";
+  if (!REGLAS.nombre.test(d.first_name)) errores.first_name = "El nombre solo puede tener letras (2 a 50)";
+  if (!REGLAS.nombre.test(d.last_name)) errores.last_name = "El apellido solo puede tener letras (2 a 50)";
+  if (!REGLAS.telefono.test(d.phone)) errores.phone = "El celular solo puede tener números (7 a 15)";
+  if (d.address.length < 5 || d.address.length > 120)
+    errores.address = "La dirección debe tener entre 5 y 120 caracteres";
+  if (!ROLES_REGISTRO.includes(d.role)) errores.role = "Elegí si te registrás como cliente, profesor o instructor";
+  if ((d.role === "professor" || d.role === "instructor") && !REGLAS.matricula.test(d.registration_number))
+    errores.registration_number = "La matrícula es obligatoria (letras, números o guiones)";
+  return errores;
+};
+
+// Solo se sube la foto si llegó una imagen nueva (data:image/...); si no, va la de por defecto
+const esFotoNueva = (image) => typeof image === "string" && image.startsWith("data:image/");
+
+const buscarUsuarioPorEmail = (email) =>
+  User.findOne({ where: where(fn("LOWER", col("email")), email.toLowerCase()) });
+
+// Busca la cuenta de Supabase Auth con ese email (la API no permite filtrar por email)
+const buscarCuentaAuthPorEmail = async (email) => {
+  const porPagina = 1000;
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: porPagina });
+    if (error) throw error;
+    const cuenta = data.users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+    if (cuenta) return cuenta;
+    if (data.users.length < porPagina) return null;
+  }
+  return null;
+};
+
+// Último reenvío del mail de confirmación por email (para no mandar mails en ráfaga)
+const ultimosReenvios = new Map();
+
+const emailYaRegistradoEnAuth = (error) =>
+  error?.code === "email_exists" || /already (been )?registered/i.test(error?.message || "");
+
+/**
+ * Crea la cuenta en Supabase Auth SIN que Supabase mande el mail, y devuelve el link
+ * de confirmación para mandarlo nosotros. Si quedó una cuenta "a medias" de un registro
+ * anterior que falló (existe en Supabase pero no en nuestra base), la borra y reintenta.
+ */
+const crearCuentaAuth = async ({ email, password, first_name, last_name, role }) => {
+  const pedir = () =>
+    supabase.auth.admin.generateLink({
+      type: "signup",
+      email,
+      password,
+      options: { redirectTo: redirectUrl, data: { first_name, last_name, role } },
+    });
+
+  let { data, error } = await pedir();
+
+  if (error && emailYaRegistradoEnAuth(error)) {
+    const cuenta = await buscarCuentaAuthPorEmail(email);
+    const enNuestraBase = cuenta ? await User.findOne({ where: { uid: cuenta.id } }) : null;
+    if (cuenta && !enNuestraBase) {
+      await supabase.auth.admin.deleteUser(cuenta.id);
+      ({ data, error } = await pedir());
+    }
+  }
+
+  if (error) {
+    if (emailYaRegistradoEnAuth(error)) {
+      throw new ErrorResponse("Ya hay una cuenta registrada con ese email. Iniciá sesión.", 409);
+    }
+    throw new ErrorResponse(`No se pudo crear la cuenta: ${error.message}`, 400);
+  }
+  return { uid: data.user.id, link: data.properties.action_link };
+};
+
+// "Juan Carlos Pérez" -> { first_name: "Juan", last_name: "Carlos Pérez" }
+const separarNombre = (completo = "") => {
+  const partes = limpiar(completo).split(" ").filter(Boolean);
+  return { first_name: partes[0] || "", last_name: partes.slice(1).join(" ") || null };
+};
+
 const userController = {
   createUser: async (req, res, next) => {
+    // Lo que se va creando, para deshacerlo si algo falla a mitad de camino
+    let uid = null;
+    let fotoSubida = false;
+    let nuevoUsuario = null;
+
     try {
-      const {
-        first_name,
-        last_name,
-        password,
-        address,
-        phone,
-        matricula,
-        email,
-        role,
-        registration_number,
-        image,
-      } = req.body;
+      const datos = {
+        first_name: limpiar(req.body.first_name),
+        last_name: limpiar(req.body.last_name),
+        address: limpiar(req.body.address),
+        phone: limpiar(req.body.phone).replace(/[\s-]/g, ""),
+        email: limpiar(req.body.email).toLowerCase(),
+        password: req.body.password,
+        role: limpiar(req.body.role),
+        registration_number: limpiar(req.body.registration_number),
+        image: req.body.image,
+      };
 
-      if (!email || !role || !password) {
-        return next(
-          new ErrorResponse("Email, rol y contraseña son obligatorios", 400),
-        );
+      // 1) Validar TODO antes de crear nada
+      if (datos.role === "admin") {
+        return next(new ErrorResponse("No se puede crear una cuenta de administrador desde el registro", 403));
       }
-      if (role && !User.rawAttributes.role.values.includes(role)) {
-        return next(
-          new ErrorResponse(
-            `Rol inválido. Roles válidos: ${User.rawAttributes.role.values.join(
-              ", ",
-            )}`,
-            400,
-          ),
-        );
+      const errores = validarRegistro(datos);
+      if (Object.keys(errores).length) {
+        return res.status(400).json({
+          status: "error",
+          success: false,
+          message: Object.values(errores)[0],
+          errors: errores,
+        });
+      }
+      if (await buscarUsuarioPorEmail(datos.email)) {
+        return next(new ErrorResponse("Ya hay una cuenta registrada con ese email. Iniciá sesión.", 409));
       }
 
-      if (
-        (role === "professor" || role === "instructor") &&
-        !registration_number
-      ) {
-        return next(
-          new ErrorResponse(
-            "Los profesores e instructores deben tener un número de registro",
-            400,
-          ),
-        );
-      }
-      const { data, error } = await supabase.auth.signUp({ email, password });
-      if (error) return next(new ErrorResponse(error.message, 400));
+      // 2) Cuenta en Supabase Auth (Supabase no manda mail: lo mandamos nosotros al final)
+      const cuenta = await crearCuentaAuth(datos);
+      uid = cuenta.uid;
 
-      res.cookie("sb-access-token", data.session?.access_token || "", {
-        httpOnly: true,
-        secure: false,
-        sameSite: "lax",
-        maxAge: 1000 * 60 * 60 * 24,
-      });
-
-      let imageDefinitive = image;
-      if (
-        image !=
-        "https://cgkwvxeecaiaejwsuurm.supabase.co/storage/v1/object/public/user-images/public/4b194a8e-e783-4d30-8da4-3719363e89a8.png"
-      ) {
-        const result = await createUserImage(supabase, data.user.id, image);
-        if (!result.success) {
-          return next(new ErrorResponse("Error al subir imagen", 400));
+      // 3) Foto opcional: si no se puede subir, se usa la de por defecto y se avisa
+      const avisos = [];
+      let image_url = IMAGEN_POR_DEFECTO;
+      if (esFotoNueva(datos.image)) {
+        const foto = await createUserImage(supabase, uid, datos.image);
+        if (foto.success) {
+          image_url = foto.url;
+          fotoSubida = true;
         } else {
-          imageDefinitive = result.url;
+          console.warn("No se pudo subir la foto de perfil:", foto.error);
+          avisos.push(
+            `No pudimos subir tu foto (${foto.error}), así que te pusimos una por defecto. Podés cambiarla después desde tu perfil.`
+          );
         }
       }
 
-      const newUser = await User.create({
-        first_name,
-        last_name,
-        address,
-        phone,
-        matricula,
-        email,
-
-        uid: data.user.id,
-        role,
-        registration_number:
-          role === "professor" || role === "instructor"
-            ? registration_number
-            : null,
-        image_url: imageDefinitive,
+      // 4) Usuario en nuestra base
+      const esStaff = datos.role === "professor" || datos.role === "instructor";
+      nuevoUsuario = await User.create({
+        first_name: datos.first_name,
+        last_name: datos.last_name,
+        address: datos.address,
+        phone: datos.phone,
+        email: datos.email,
+        uid,
+        role: datos.role,
+        registration_number: esStaff ? datos.registration_number : null,
+        image_url,
       });
+
+      // 5) Mail de confirmación (si no sale, se deshace todo para que se pueda reintentar)
+      try {
+        await enviarMailConfirmacion({ to: datos.email, nombre: datos.first_name, link: cuenta.link });
+      } catch (err) {
+        console.error("No se pudo mandar el mail de confirmación:", err.message);
+        throw new ErrorResponse(
+          "No pudimos mandarte el mail de confirmación, así que no se creó la cuenta. Probá de nuevo en unos minutos.",
+          502
+        );
+      }
 
       res.status(201).json({
         success: true,
-        msg: "User created successfully",
-        token: data.session?.access_token || "",
-        data: newUser,
+        msg: `Te mandamos un mail a ${datos.email} para confirmar tu cuenta.`,
+        data: nuevoUsuario,
+        warnings: avisos,
       });
+    } catch (error) {
+      // Deshacer lo que se haya creado, para no dejar cuentas a medias
+      if (nuevoUsuario) await nuevoUsuario.destroy().catch((e) => console.error("Rollback usuario:", e.message));
+      if (fotoSubida) await deleteUserImage(supabase, uid);
+      if (uid) {
+        const { error: errBorrar } = await supabase.auth.admin.deleteUser(uid);
+        if (errBorrar) console.error("Rollback cuenta de Supabase:", errBorrar.message);
+      }
+      next(error);
+    }
+  },
+  // Reenvía el mail para confirmar la cuenta (si el link venció o el mail no llegó).
+  // Siempre responde lo mismo, para no revelar qué emails tienen cuenta.
+  resendConfirmation: async (req, res, next) => {
+    try {
+      const email = limpiar(req.body?.email).toLowerCase();
+      if (!REGLAS.email.test(email)) return next(new ErrorResponse("El email no es válido", 400));
+
+      const respuesta = {
+        success: true,
+        msg: `Si ${email} tiene una cuenta sin confirmar, te mandamos un mail nuevo. Revisá también la carpeta de spam.`,
+      };
+
+      const usuario = await buscarUsuarioPorEmail(email);
+      if (!usuario?.uid) return res.json(respuesta);
+
+      const { data: info, error } = await supabase.auth.admin.getUserById(usuario.uid);
+      if (error || !info?.user || info.user.email_confirmed_at) return res.json(respuesta);
+
+      const ahora = Date.now();
+      if (ahora - (ultimosReenvios.get(email) || 0) < 60 * 1000) {
+        return next(new ErrorResponse("Ya te mandamos un mail hace menos de un minuto. Esperá un poco antes de pedir otro.", 429));
+      }
+      ultimosReenvios.set(email, ahora);
+
+      // El link de acceso confirma el email al abrirlo y deja la sesión iniciada
+      const { data, error: errLink } = await supabase.auth.admin.generateLink({
+        type: "magiclink",
+        email,
+        options: { redirectTo: redirectUrl },
+      });
+      if (errLink) throw new ErrorResponse(`No se pudo generar el link: ${errLink.message}`, 400);
+
+      await enviarMailConfirmacion({ to: email, nombre: usuario.first_name, link: data.properties.action_link });
+      res.json(respuesta);
     } catch (error) {
       next(error);
     }
@@ -287,7 +437,16 @@ const userController = {
         email,
         password,
       });
-      if (error) return next(new ErrorResponse(error.message, 400));
+      if (error) {
+        const mensajes = {
+          email_not_confirmed:
+            "Todavía no confirmaste tu email. Revisá tu casilla (y la carpeta de spam) y tocá el link que te mandamos.",
+          invalid_credentials: "Email o contraseña incorrectos",
+        };
+        const err = new ErrorResponse(mensajes[error.code] || error.message, 400);
+        err.code = error.code; // el front usa "email_not_confirmed" para ofrecer reenviar el mail
+        return next(err);
+      }
 
       res.cookie("sb-access-token", data.session?.access_token || "", {
         httpOnly: true,
@@ -355,39 +514,60 @@ const userController = {
       next(error);
     }
   },
+  // Recibe el token que devuelve Supabase al volver de Google (o del link de confirmación
+  // del mail), y devuelve el usuario de nuestra base. Si entra con Google por primera vez,
+  // lo crea como cliente.
   googleSave: async (req, res, next) => {
     try {
       const { token } = req.body;
-      if (!token) return res.status(400).json({ error: "Token requerido" });
+      if (!token) return next(new ErrorResponse("Falta el token de la sesión", 400));
 
-      const {
-        data: { user },
-        error,
-      } = await supabase.auth.getUser(token);
+      const { data, error } = await supabase.auth.getUser(token);
+      if (error || !data?.user) {
+        return next(new ErrorResponse("La sesión no es válida o venció. Probá de nuevo.", 401));
+      }
+      const cuenta = data.user;
 
-      if (error) return res.status(401).json({ error: error.message });
+      let userDB = await User.findOne({ where: { uid: cuenta.id } });
+      let nuevo = false;
 
-      let userDB = await User.findOne({ where: { uid: user.id } });
       if (!userDB) {
+        // Supabase une las cuentas con el mismo email; si igual aparece otra cuenta nuestra
+        // con ese email, no la pisamos
+        if (cuenta.email && (await buscarUsuarioPorEmail(cuenta.email))) {
+          return next(
+            new ErrorResponse(
+              "Ese email ya está registrado con contraseña. Iniciá sesión con tu email y contraseña.",
+              409
+            )
+          );
+        }
+
+        const meta = cuenta.user_metadata || {};
+        const { first_name, last_name } = separarNombre(meta.full_name || meta.name || "");
         userDB = await User.create({
-          uid: user.id,
-          email: user.email,
-          first_name: user.user_metadata?.full_name || "",
+          uid: cuenta.id,
+          email: (cuenta.email || "").toLowerCase(),
+          first_name: first_name || null,
+          last_name,
           role: "client",
-          image_url: user.user_metadata?.avatar_url || null,
+          image_url: meta.avatar_url || meta.picture || IMAGEN_POR_DEFECTO,
         });
+        nuevo = true;
       }
 
       res.cookie("sb-access-token", token, {
         httpOnly: true,
+        sameSite: "lax",
         maxAge: 1000 * 60 * 60 * 24,
       });
 
       res.json({
         success: true,
-        message: "Usuario de Google guardado",
-        token: token,
+        message: nuevo ? "Cuenta creada con Google" : "Sesión iniciada",
+        token,
         data: userDB,
+        nuevo,
       });
     } catch (error) {
       next(error);
