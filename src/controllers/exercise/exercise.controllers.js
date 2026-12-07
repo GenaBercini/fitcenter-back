@@ -62,6 +62,12 @@ const exercisesControllers = {
   getAllExercises: async (req, res, next) => {
     try {
       const allExercises = await Exercise.findAll({
+        where: {
+          ...(req.query.includeInactive === "true" ? {} : { disabled: false }),
+          ...(req.query.professorId
+            ? { professorId: req.query.professorId }
+            : {}),
+        },
         include: [
           {
             model: User,
@@ -100,7 +106,12 @@ const exercisesControllers = {
         });
       }
 
-      const exercise = await Exercise.findByPk(id);
+      const exercise = await Exercise.findOne({
+        where: {
+          id,
+          ...(req.query.includeInactive === "true" ? {} : { disabled: false }),
+        },
+      });
 
       if (!exercise) {
         return res.status(404).json({
@@ -214,6 +225,23 @@ const exercisesControllers = {
       });
     } catch (error) {
       console.log(error.message);
+      next(error);
+    }
+  },
+
+  statusExercise: async (req, res, next) => {
+    try {
+      const { disabled } = req.body;
+      if (typeof disabled !== "boolean") {
+        return res.status(400).json({ message: "disabled debe ser booleano" });
+      }
+      const exercise = await Exercise.findByPk(req.params.id);
+      if (!exercise) {
+        return res.status(404).json({ message: "Ejercicio no encontrado" });
+      }
+      await exercise.update({ disabled });
+      res.json({ success: true, data: exercise });
+    } catch (error) {
       next(error);
     }
   },
