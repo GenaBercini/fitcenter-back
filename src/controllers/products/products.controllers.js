@@ -29,7 +29,8 @@ const productsController = {
         try {
             const allProducts = await Product.findAll({
                 where: {
-                    stock: { [Op.gte]: 1 } // Stock mayor o igual a 1
+                    stock: { [Op.gte]: 1 },
+                    ...(req.query.includeInactive === "true" ? {} : { disabled: false }),
                 },
                 include: [{
                     model: Category,

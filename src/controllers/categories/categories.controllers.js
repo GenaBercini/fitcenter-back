@@ -25,7 +25,11 @@ const responderNombreRepetido = (res, existente) =>
 const categoriesController = {
   getAllCategories: async (req, res, next) => {
     try {
-      const allCategories = await Category.findAll({});
+      const allCategories = await Category.findAll(
+        req.query.includeInactive === "true"
+          ? {}
+          : { where: { disabled: false } },
+      );
 
       if (!allCategories) {
         return res.status(404).json({
