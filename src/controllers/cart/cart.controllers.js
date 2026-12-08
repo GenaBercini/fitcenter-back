@@ -134,9 +134,29 @@ const cartController = {
         return next(new ErrorResponse("Ese carrito no es tuyo", 403));
       }
 
+      if (cart.status !== "Open") {
+        return next(new ErrorResponse("Ese carrito ya no está abierto", 400));
+      }
+      if (product.disabled) {
+        return next(new ErrorResponse("Ese producto no está disponible", 400));
+      }
+
       let item = await CartItem.findOne({
         where: { cartId: cart.id, productId },
       });
+
+      // No se puede agregar más de lo que hay en stock
+      const cantidadEnCarrito = item ? item.quantity : 0;
+      if (cantidadEnCarrito + 1 > product.stock) {
+        return next(
+          new ErrorResponse(
+            product.stock > 0
+              ? `No hay más stock de ${product.name} (quedan ${product.stock})`
+              : `${product.name} está sin stock`,
+            400,
+          ),
+        );
+      }
 
       if (item) {
         item.quantity += 1;
@@ -268,6 +288,20 @@ const cartController = {
 
       if (cart.items.length === 0)
         return next(new ErrorResponse("El carrito está vacío", 400));
+
+      // Revisar el stock antes de mandar a pagar (pudo cambiar desde que se agregó)
+      const sinStock = cart.items.find(
+        (item) => !item.product || item.product.disabled || item.quantity > item.product.stock,
+      );
+      if (sinStock) {
+        const nombre = sinStock.product?.name || "un producto";
+        return next(
+          new ErrorResponse(
+            `No hay stock suficiente de ${nombre}. Ajustá la cantidad en el carrito.`,
+            400,
+          ),
+        );
+      }
 
       const session = await stripe.checkout.sessions.create({
         payment_method_types: ["card"],

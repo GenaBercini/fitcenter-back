@@ -1,5 +1,8 @@
 import stripe from "../../../config/stripe.js";
 import Cart from "../../models/Cart.js";
+import CartItem from "../../models/CartItem.js";
+import Product from "../../models/Product.js";
+import sequelize from "../../../config/database.js";
 import User from "../../models/User.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import MembershipPayment from "../../models/MembershipPayment.js";
@@ -25,13 +28,24 @@ const stripeController = {
       const paymentIntent = session.payment_intent;
 
       if (metadata.cartId) {
-        const cart = await Cart.findByPk(metadata.cartId);
-        if (cart && cart.status === "Pending") {
+        // Marcar el carrito como pagado y descontar el stock, todo junto
+        await sequelize.transaction(async (t) => {
+          const cart = await Cart.findByPk(metadata.cartId, { transaction: t, lock: t.LOCK.UPDATE });
+          if (!cart || cart.status !== "Pending") return; // ya procesado o no existe
+
           cart.status = "Paid";
           cart.paymentDate = new Date();
           cart.paymentIntentId = paymentIntent;
-          await cart.save();
-        }
+          await cart.save({ transaction: t });
+
+          const items = await CartItem.findAll({ where: { cartId: cart.id }, transaction: t });
+          for (const item of items) {
+            const product = await Product.findByPk(item.productId, { transaction: t, lock: t.LOCK.UPDATE });
+            if (!product) continue;
+            product.stock = Math.max(0, product.stock - item.quantity);
+            await product.save({ transaction: t });
+          }
+        });
       }
     }
 
