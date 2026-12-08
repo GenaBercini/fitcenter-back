@@ -1,5 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config();
+// Valor por defecto para desarrollo: sin CLIENT_URL, CORS y los links de Stripe quedaban en "undefined"
+process.env.CLIENT_URL ||= "http://localhost:5173";
 import express from "express";
 import sequelize from "./src/models/index.js";
 import cors from "cors";
@@ -37,7 +39,7 @@ const server = express();
 server.use("/uploads", express.static("uploads"));
 
 server.post('/webhook/stripe', express.raw({ type: 'application/json' }), stripeController.stripeWebhook);
-server.set('port', 3000);
+server.set('port', process.env.PORT || 3000);
 
 // Middlewares
 server.use(express.json({ limit: "10mb" }));
