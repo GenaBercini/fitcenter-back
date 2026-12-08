@@ -250,3 +250,49 @@ test('6) flujo de integración: login exitoso y acceso a ruta protegida', async 
     }
   }
 });
+
+test('7) addToCart no deja agregar más unidades que el stock', async () => {
+  const { default: Product } = await import('../src/models/Product.js');
+  const originalProductFindByPk = Product.findByPk;
+  const originalCartFindByPk = Cart.findByPk;
+  const originalItemFindOne = CartItem.findOne;
+
+  try {
+    Product.findByPk = async () => ({ id: 5, name: 'Creatina', price: 100, stock: 2, disabled: false });
+    Cart.findByPk = async () => ({ id: 9, userId: 7, status: 'Open' });
+    CartItem.findOne = async () => ({ quantity: 2 }); // ya tiene las 2 que hay
+
+    let errorRecibido;
+    const req = { params: { idCart: 9 }, body: { productId: 5 }, user: { id: 7, role: 'client' } };
+    await cartController.addToCart(req, {}, (err) => {
+      errorRecibido = err;
+    });
+
+    assert.equal(errorRecibido.statusCode, 400);
+    assert.match(errorRecibido.message, /stock/i);
+  } finally {
+    Product.findByPk = originalProductFindByPk;
+    Cart.findByPk = originalCartFindByPk;
+    CartItem.findOne = originalItemFindOne;
+  }
+});
+
+test('8) requireRole y requireSelfOrAdmin cortan con 403 a quien no corresponde', async () => {
+  const { requireRole, requireSelfOrAdmin } = await import('../src/middlewares/auth.js');
+
+  let err;
+  requireRole('admin')({ user: { id: 2, role: 'client' } }, {}, (e) => (err = e));
+  assert.equal(err.statusCode, 403);
+
+  err = 'sin llamar';
+  requireRole('admin', 'professor')({ user: { id: 3, role: 'professor' } }, {}, (e) => (err = e));
+  assert.equal(err, undefined);
+
+  err = 'sin llamar';
+  requireSelfOrAdmin()({ user: { id: 2, role: 'client' }, params: { userId: '5' } }, {}, (e) => (err = e));
+  assert.equal(err.statusCode, 403);
+
+  err = 'sin llamar';
+  requireSelfOrAdmin()({ user: { id: 2, role: 'client' }, params: { userId: '2' } }, {}, (e) => (err = e));
+  assert.equal(err, undefined);
+});
