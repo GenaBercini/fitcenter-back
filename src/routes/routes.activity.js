@@ -7,8 +7,9 @@ const staff = [requireAuth, requireRole("admin", "instructor")];
 
 const router = Router();
 
-router.get("/", activityController.getAllActivities);
-router.get("/:id", activityController.getActivityById);
+// Ver las clases también pide sesión (no se muestran a visitantes)
+router.get("/", requireAuth, activityController.getAllActivities);
+router.get("/:id", requireAuth, activityController.getActivityById);
 router.post("/", staff, activityController.createActivity);
 router.delete("/:id", staff, activityController.deleteActivity);
 router.put("/:id", staff, activityController.updateActivity);
