@@ -347,9 +347,11 @@ const userController = {
         return next(new ErrorResponse("No podés cambiar tu propio rol", 403));
       }
 
+      // Profesores e instructores necesitan matrícula (la nueva o la que ya tenían)
+      const rolFinal = role || user.role;
       if (
-        role === "professor" ||
-        (role === "instructor" && !registration_number)
+        (rolFinal === "professor" || rolFinal === "instructor") &&
+        !(registration_number || user.registration_number)
       ) {
         return next(
           new ErrorResponse(
