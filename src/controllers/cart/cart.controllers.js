@@ -7,6 +7,7 @@ import ErrorResponse from "../../utils/errorConstructor.js";
 import stripe from "../../../config/stripe.js";
 import { fn, col, literal } from "sequelize";
 import MembershipPayment from "../../models/MembershipPayment.js";
+import { esDuenioOAdmin } from "../../middlewares/auth.js";
 
 const cartController = {
   getAllCarts: async (req, res, next) => {
@@ -129,6 +130,9 @@ const cartController = {
       if (!cart) {
         return next(new ErrorResponse("Carrito no encontrado", 404));
       }
+      if (!esDuenioOAdmin(req, cart.userId)) {
+        return next(new ErrorResponse("Ese carrito no es tuyo", 403));
+      }
 
       let item = await CartItem.findOne({
         where: { cartId: cart.id, productId },
@@ -178,6 +182,13 @@ const cartController = {
       const cart = await Cart.findByPk(idCart, {
         include: { model: CartItem, as: "items" },
       });
+
+      if (!cart) {
+        return next(new ErrorResponse("Carrito no encontrado", 404));
+      }
+      if (!esDuenioOAdmin(req, cart.userId)) {
+        return next(new ErrorResponse("Ese carrito no es tuyo", 403));
+      }
 
       if (cart.status !== "Open") {
         return next(new ErrorResponse("No hay carrito activo", 404));
@@ -241,6 +252,7 @@ const cartController = {
       const cart = await Cart.findOne({
         where: {
           id: cartId,
+          userId,
           status: "Open",
         },
         include: [

@@ -342,6 +342,11 @@ const userController = {
       const user = await User.findByPk(id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
+      // Solo un admin puede cambiar el rol (si no, cualquiera se haría admin)
+      if (role && role !== user.role && req.user?.role !== "admin") {
+        return next(new ErrorResponse("No podés cambiar tu propio rol", 403));
+      }
+
       if (
         role === "professor" ||
         (role === "instructor" && !registration_number)
