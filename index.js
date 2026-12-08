@@ -6,7 +6,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import swaggerUi from "swagger-ui-express";
 import fs from "fs";
-import "./src/utils/membershipExpiration.js"
+import membershipExpiration from "./src/utils/membershipExpiration.js";
 import models from "./src/models/index.js";
 import errorHandler from "./src/utils/errorHandler.js";
 import categoriesRoutes from "./src/routes/routes.categories.js";
@@ -68,6 +68,9 @@ server.use("/doc", swaggerUi.serve, swaggerUi.setup(swaggerFile));
 
 // Manejador de errores
 server.use(errorHandler);
+
+// Cron diario (00:00): pasa a Guest las membresías vencidas
+membershipExpiration();
 
 (async () => {
   try {

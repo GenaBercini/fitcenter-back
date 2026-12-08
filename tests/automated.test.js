@@ -69,7 +69,7 @@ test('3) calculateCartTotal suma los subtotales y actualiza el total del carrito
   }
 });
 
-test('4) membershipExpiration baja de estado a usuarios PRO vencidos', async () => {
+test('4) membershipExpiration pasa a Guest a los usuarios con membresía vencida', async () => {
   const originalSchedule = cron.schedule;
   const originalFindAll = User.findAll;
 
@@ -82,13 +82,12 @@ test('4) membershipExpiration baja de estado a usuarios PRO vencidos', async () 
 
     const expiredUser = {
       email: 'expired@example.com',
-      membershipType: 'PRO',
+      membershipType: 'Premium',
       membershipStartDate: new Date('2024-01-01'),
       membershipEndDate: new Date(Date.now() - 1000 * 60 * 60),
+      saved: false,
       async save() {
-        this.membershipType = 'INVITADO';
-        this.membershipStartDate = null;
-        this.membershipEndDate = null;
+        this.saved = true;
       },
     };
 
@@ -99,7 +98,8 @@ test('4) membershipExpiration baja de estado a usuarios PRO vencidos', async () 
     assert.equal(scheduledJobs[0].expression, '0 0 * * *');
 
     await scheduledJobs[0].callback();
-    assert.equal(expiredUser.membershipType, 'INVITADO');
+    assert.equal(expiredUser.saved, true);
+    assert.equal(expiredUser.membershipType, 'Guest');
     assert.equal(expiredUser.membershipStartDate, null);
     assert.equal(expiredUser.membershipEndDate, null);
   } finally {
