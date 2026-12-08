@@ -364,7 +364,7 @@ const userController = {
       if (image) {
         result = await updateUserImage(supabase, user.uid, image);
         if (!result.success)
-          return next(new ErrorResponse("Error al actualizar imagen", 400));
+          return next(new ErrorResponse(`Error al actualizar imagen: ${result.error}`, 400));
       }
 
       // await user.update({

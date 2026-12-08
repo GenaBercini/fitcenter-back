@@ -51,43 +51,13 @@ export async function deleteUserImage(supabase, uid) {
   }
 }
 
+// Cambia la foto de perfil. Antes comparaba el uid con supabase.auth.getUser() sin
+// await (y el cliente del back no tiene sesión), así que siempre fallaba. El permiso
+// ya lo controla la ruta (solo el dueño o un admin), así que se sube igual que en el
+// registro: acepta data:image/png|jpeg|webp;base64,... y pisa la anterior.
 export async function updateUserImage(supabase, uid, imageBase64) {
-  try {
-    if (!imageBase64) {
-      return { success: false, error: "No image provided" };
-    }
-    if (uid !== supabase.auth.getUser().data.user.id) {
-      return {
-        success: false,
-        error: "No tienes permiso para actualizar esta imagen",
-      };
-    }
-    const { data: exists, error: existsError } = await supabase.storage
-      .from("user-images")
-      .list("public", { search: `${uid}.png` });
-
-    if (existsError) return { success: false, error: existsError.message };
-    if (!exists || exists.length === 0) {
-      return {
-        success: false,
-        error: "La imagen no existe, no se puede actualizar",
-      };
-    }
-
-    const { error } = await supabase.storage
-      .from("user-images")
-      .upload(`public/${uid}.png`, Buffer.from(imageBase64, "base64"), {
-        contentType: "image/png",
-        upsert: true,
-      });
-
-    if (error) return { success: false, error: error.message };
-
-    const url = `${process.env.SUPABASE_URL}/storage/v1/object/public/user-images/${uid}.png`;
-    return { success: true, url };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
+  if (!uid) return { success: false, error: "El usuario no tiene cuenta de Supabase" };
+  return createUserImage(supabase, uid, imageBase64);
 }
 
 export const authenticateUser = async (req, res, next) => {
