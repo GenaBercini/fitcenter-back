@@ -1,4 +1,3 @@
-// controllers/inscription/inscription.controllers.js
 import Activity from "../../models/Activity.js";
 import Schedule from "../../models/Schedule.js";
 import Inscription from "../../models/Inscription.js";
@@ -9,7 +8,6 @@ import sequelize from "../../../config/database.js";
 import { esDuenioOAdmin } from "../../middlewares/auth.js";
 
 const inscriptionController = {
-  // Create inscription (activity or schedule)
   createInscription: async (req, res) => {
     try {
       const { userId, activityId, scheduleId, routineId, type } = req.body;
@@ -41,9 +39,7 @@ const inscriptionController = {
         });
       }
 
-      // Handle activity inscripcion
-      // La inscripción y el descuento del cupo van en una transacción: o se hacen
-      // las dos cosas o ninguna. El lock evita que dos personas tomen el último cupo.
+      // Transacción con lock: evita que dos personas tomen el último cupo
       if (type === "activity") {
         const t = await sequelize.transaction();
         let activity, inscription;
@@ -94,7 +90,6 @@ const inscriptionController = {
         });
       }
 
-      // Handle schedule inscripcion
       if (type === "schedule") {
         const t = await sequelize.transaction();
         let inscription;
@@ -159,7 +154,6 @@ const inscriptionController = {
           inscription,
         });
       }
-      // Handle routine inscription
       if (type === "routine") {
         const routine = await Routine.findByPk(req.body.routineId, {
           include: {
@@ -204,7 +198,6 @@ const inscriptionController = {
     }
   },
 
-  // Get all inscriptions of a user
   getInscriptionsByUser: async (req, res) => {
     try {
       const { userId } = req.params;
@@ -230,7 +223,6 @@ const inscriptionController = {
           },
         ],
       });
-      // res.json(inscriptions);
       res.json({ data: inscriptions });
     } catch (err) {
       console.error(err);
@@ -238,7 +230,6 @@ const inscriptionController = {
     }
   },
 
-  // Delete inscription
   deleteInscription: async (req, res) => {
     try {
       const { id } = req.params;

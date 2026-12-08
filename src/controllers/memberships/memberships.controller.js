@@ -7,8 +7,7 @@ const responderTipoRepetido = (res, existente) =>
     message: `Ya existe una membresía llamada "${existente.type}".`,
   });
 
-// El modelo guarda el precio en monthly_price (que es lo que manda el front).
-// Se acepta también "price" por compatibilidad.
+// El precio va en monthly_price (también se acepta "price")
 const leerPrecio = (body) => body.monthly_price ?? body.price;
 
 const membershipsController = {

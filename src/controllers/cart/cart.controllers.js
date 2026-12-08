@@ -206,7 +206,6 @@ const cartController = {
       const { idCart } = req.params;
       const { productId, removeAll } = req.body;
 
-      // const cart = await Cart.findByPk(idCart);
       const cart = await Cart.findByPk(idCart, {
         include: { model: CartItem, as: "items" },
       });
@@ -250,13 +249,6 @@ const cartController = {
         }
       }
 
-      // if (item.quantity > 1) {
-      //   item.quantity -= 1;
-      //   item.subtotal = product.price * item.quantity;
-      //   await item.save();
-      // } else {
-      //   await item.destroy();
-      // }
 
       await calculateCartTotal(cart.id);
       const updated = await Cart.findByPk(cart.id, {

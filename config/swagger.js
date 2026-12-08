@@ -9,10 +9,7 @@ const doc = {
   },
   host: process.env.HOST || "localhost:3000",
   schemes: [process.env.SCHEME || "http"],
-  // Botón "Authorize" de Swagger: las rutas que cambian datos piden sesión.
-  // Pegá ahí "Bearer <token>" (el token sale de POST /users/login o del
-  // localStorage del front). Si ya iniciaste sesión en el front en este mismo
-  // navegador, la cookie también alcanza.
+  // Botón Authorize: pegar "Bearer <token>" o hacer POST /users/login en Swagger
   securityDefinitions: {
     BearerAuth: {
       type: "apiKey",

@@ -1,4 +1,3 @@
-// routes/inscription.routes.js
 import { Router } from "express";
 import inscriptionController from "../controllers/inscription/inscription.controllers.js";
 import { requireAuth, requireSelfOrAdmin } from "../middlewares/auth.js";

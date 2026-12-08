@@ -11,9 +11,6 @@ const INCLUDE_INSTRUCTOR = [
   },
 ];
 
-/* ------------------------------------------------------------------ */
-/* Reglas                                                              */
-/* ------------------------------------------------------------------ */
 // Cuántas clases del MISMO tipo pueden estar dictándose al mismo tiempo
 const MAX_CLASES_A_LA_VEZ = 2;
 
@@ -38,10 +35,7 @@ const aMinutos = (hora) => {
 
 const formatoHora = (hora) => String(hora ?? "").slice(0, 5);
 
-/**
- * Valida los datos de una clase y devuelve { campo: "mensaje" }.
- * Con parcial = true solo se validan los campos que vinieron (para editar).
- */
+// Valida los datos de una clase; con parcial = true solo los campos que vinieron
 const validarClase = (datos, { parcial = false } = {}) => {
   const { name, description, startTime, endTime, capacity } = datos;
   const errores = {};
@@ -81,15 +75,11 @@ const validarClase = (datos, { parcial = false } = {}) => {
 const responderErrores = (res, errores, status = 400) =>
   res.status(status).json({
     success: false,
-    msg: Object.values(errores)[0], // el primero, para mostrarlo en un cartel
-    errors: errores, // todos, para marcarlos campo por campo
+    msg: Object.values(errores)[0],
+    errors: errores,
   });
 
-/**
- * Controla que, agregando la clase [inicio, fin), no haya en ningún momento
- * más de MAX_CLASES_A_LA_VEZ clases del mismo tipo dictándose a la vez.
- * Devuelve null si está todo bien, o un mensaje de error.
- */
+// Controla que no haya más de MAX_CLASES_A_LA_VEZ clases del mismo tipo a la vez
 const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
   const condiciones = [where(fn("LOWER", fn("TRIM", col("name"))), limpiar(name).toLowerCase())];
   if (excludeId) condiciones.push({ id: { [Op.ne]: excludeId } });
@@ -100,13 +90,11 @@ const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
     .map((a) => ({ clase: a, s: aMinutos(a.startTime), e: aMinutos(a.endTime) }))
     .filter(({ s, e }) => s !== null && e !== null && s < fin && inicio < e);
 
-  // Se recorre el horario de la nueva clase contando cuántas hay a la vez en cada momento
-  // (dos clases que pisan a la nueva sin pisarse entre sí no suman juntas)
   const eventos = [];
   for (const { s, e } of pisadas) {
     eventos.push([Math.max(s, inicio), 1], [Math.min(e, fin), -1]);
   }
-  eventos.sort((a, b) => a[0] - b[0] || a[1] - b[1]); // en el mismo minuto, primero las que terminan
+  eventos.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let enCurso = 0;
   let maximo = 0;
   for (const [, cambio] of eventos) {
@@ -120,13 +108,10 @@ const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
     .sort((a, b) => a.s - b.s)
     .map(({ clase }) => `${formatoHora(clase.startTime)} a ${formatoHora(clase.endTime)}`)
     .join(", ");
-  const nombre = pisadas[0]?.clase.name || limpiar(name); // como ya está cargado
+  const nombre = pisadas[0]?.clase.name || limpiar(name);
   return `No puede haber más de ${MAX_CLASES_A_LA_VEZ} clases de "${nombre}" a la vez. En ese horario ya están las de ${horarios}.`;
 };
 
-/* ------------------------------------------------------------------ */
-/* Controlador                                                         */
-/* ------------------------------------------------------------------ */
 const activityController = {
   getAllActivities: async (req, res) => {
     try {

@@ -26,4 +26,3 @@ cron.schedule("0 12 * * 0", async () => {
   }
 });
 
-// El vencimiento de membresías está en src/utils/membershipExpiration.js

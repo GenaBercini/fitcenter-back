@@ -9,8 +9,7 @@ export const supabase = createClient(supabaseUrl, supabaseServiceRoleKey);
 const FORMATOS_FOTO = { png: "image/png", jpeg: "image/jpeg", jpg: "image/jpeg", webp: "image/webp" };
 const MAX_BYTES_FOTO = 5 * 1024 * 1024; // 5 MB
 
-// La foto se guarda siempre como public/<uid>.png (updateUserImage la busca con ese nombre);
-// el tipo real (png, jpeg o webp) va en el contentType, que es lo que usa el navegador.
+// Se guarda siempre como public/<uid>.png; el tipo real va en contentType
 const rutaFoto = (uid) => `public/${uid}.png`;
 
 export async function createUserImage(supabase, uid, imageBase64) {
@@ -51,10 +50,6 @@ export async function deleteUserImage(supabase, uid) {
   }
 }
 
-// Cambia la foto de perfil. Antes comparaba el uid con supabase.auth.getUser() sin
-// await (y el cliente del back no tiene sesión), así que siempre fallaba. El permiso
-// ya lo controla la ruta (solo el dueño o un admin), así que se sube igual que en el
-// registro: acepta data:image/png|jpeg|webp;base64,... y pisa la anterior.
 export async function updateUserImage(supabase, uid, imageBase64) {
   if (!uid) return { success: false, error: "El usuario no tiene cuenta de Supabase" };
   return createUserImage(supabase, uid, imageBase64);

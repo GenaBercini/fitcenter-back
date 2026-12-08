@@ -1,6 +1,6 @@
 import dotenv from "dotenv";
 dotenv.config();
-// Valor por defecto para desarrollo: sin CLIENT_URL, CORS y los links de Stripe quedaban en "undefined"
+// Valor por defecto para desarrollo
 process.env.CLIENT_URL ||= "http://localhost:5173";
 import express from "express";
 import sequelize from "./src/models/index.js";
@@ -41,7 +41,6 @@ server.use("/uploads", express.static("uploads"));
 server.post('/webhook/stripe', express.raw({ type: 'application/json' }), stripeController.stripeWebhook);
 server.set('port', process.env.PORT || 3000);
 
-// Middlewares
 server.use(express.json({ limit: "10mb" }));
 server.use(express.urlencoded({ limit: "10mb", extended: true }));
 server.use(cookieParser());
@@ -65,13 +64,11 @@ server.use("/inscription", inscriptionRoutes);
 server.use("/cart", cartRouter);
 server.use("/contact", contactRoutes);
 
-// Documentacion con Swagger
 server.use("/doc", swaggerUi.serve, swaggerUi.setup(swaggerFile));
 
-// Manejador de errores
 server.use(errorHandler);
 
-// Cron diario (00:00): pasa a Guest las membresías vencidas
+// Todos los días a las 00:00 las membresías vencidas pasan a Guest
 membershipExpiration();
 
 (async () => {

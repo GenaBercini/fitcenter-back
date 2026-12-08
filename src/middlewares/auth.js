@@ -2,13 +2,7 @@ import { supabase } from "../../config/supabase.config.js";
 import User from "../models/User.js";
 import ErrorResponse from "../utils/errorConstructor.js";
 
-/*
- * Middlewares de autenticación y permisos.
- *
- * El front manda el token de Supabase en el header "Authorization: Bearer <token>"
- * (lo agrega solo, ver src/config/api.js del front). También se acepta la cookie
- * "sb-access-token" que deja el login.
- */
+// El token llega en "Authorization: Bearer <token>" o en la cookie "sb-access-token"
 
 const leerToken = (req) => {
   const header = req.headers.authorization;
