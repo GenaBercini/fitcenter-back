@@ -101,9 +101,17 @@ const cartController = {
           as: "product",
           attributes: ["name", "price", "img"],
         },
+        {
+          // Solo cuentan los carritos pagados (no los abiertos ni los pendientes)
+          model: Cart,
+          as: "cart",
+          attributes: [],
+          where: { status: "Paid" },
+          required: true,
+        },
       ],
       group: ["productId", "product.id"],
-      order: [[literal("totalSold"), "DESC"]],
+      order: [[literal(`"totalSold"`), "DESC"]], // con comillas: Postgres pasa a minúsculas los nombres sin comillas
       limit: 4,
     });
 
