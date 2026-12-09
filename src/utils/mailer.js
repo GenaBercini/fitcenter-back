@@ -1,17 +1,7 @@
 import nodemailer from "nodemailer";
 
-/* ------------------------------------------------------------------
-/* Servicio de mails
-/*  1. BREVO_API_KEY -> API de Brevo por HTTPS. Es lo que se usa en    
-/*     producción: el plan gratis de Render bloquea el SMTP.           
-/*  2. SMTP_HOST     -> un servidor SMTP (por ejemplo Gmail). Sirve en 
-/*     tu máquina.                                                     
-/*  3. Nada configurado:                                               
-/*     - en tu máquina: Ethereal, una casilla de prueba que NO le      
-/*       entrega el mail a nadie (el link para verlo sale en la        
-/*       terminal);                                                    
-/*     - en producción: error, para no "mandar" mails que nunca llegan.
-/* ------------------------------------------------------------------ */
+// Servicio de mails: Brevo si hay BREVO_API_KEY (producción, Render bloquea SMTP),
+// SMTP si hay SMTP_HOST, y si no hay nada: Ethereal en local o error en producción.
 
 const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
 
@@ -48,7 +38,6 @@ export const describirServicioDeMail = () => {
   }
 };
 
-/* ---------------------------- SMTP / Ethereal ---------------------------- */
 let transporterPromise;
 
 // Arma la conexión con el servidor SMTP una sola vez
@@ -89,7 +78,6 @@ export const isTestMailer = () => servicioDeMail() === "prueba";
 
 export const getPreviewUrl = (info) => nodemailer.getTestMessageUrl(info);
 
-/* -------------------------------- Brevo -------------------------------- */
 // "mail@x.com" o { name, address } -> { email, name } (formato de Brevo)
 const aContactoBrevo = (destino) =>
   typeof destino === "string"
@@ -125,19 +113,7 @@ const enviarConBrevo = async ({ fromName, to, replyTo, subject, html }) => {
   return { messageId: data.messageId };
 };
 
-/* --------------------------- Función para usar --------------------------- */
-/**
- * Manda un mail con el servicio que esté configurado.
- *
- *   await enviarMail({
- *     fromName: "FitCenter",
- *     to: "persona@mail.com",               // o { name, address }
- *     replyTo: { name, address },           // opcional
- *     subject: "...",
- *     text: "...",                          // versión sin formato (para SMTP)
- *     html: "<p>...</p>",
- *   });
- */
+// Manda un mail con el servicio configurado
 export const enviarMail = async ({ fromName = "FitCenter", to, replyTo, subject, text, html }) => {
   const servicio = servicioDeMail();
 

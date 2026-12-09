@@ -7,12 +7,7 @@ const escapeHtml = (text = "") =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
   );
 
-/**
- * Manda el mail para confirmar la cuenta recién creada.
- * Usa el mismo servicio de mails que el formulario de contacto (Brevo en producción,
- * SMTP en tu máquina; ver mailer.js), así no dependemos del servidor de Supabase,
- * que solo manda 2 mails por hora y únicamente a las personas del equipo del proyecto.
- */
+// Manda el mail de confirmación con el mismo servicio que el contacto (no el de Supabase, que tiene límite)
 export const enviarMailConfirmacion = async ({ to, nombre, link }) => {
   const saludo = nombre ? `¡Hola, ${nombre}!` : "¡Hola!";
 

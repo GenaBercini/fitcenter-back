@@ -62,7 +62,7 @@ const productsController = {
             const product = await Product.findByPk(id,{
                 where: {
                     disabled: false,
-                    stock: { [Op.gte]: 1 } // Stock mayor o igual a 1
+                    stock: { [Op.gte]: 1 }
                 },
                 include: [{
                     model: Category,
@@ -137,7 +137,6 @@ const productsController = {
                 });
             }
 
-            // Podriamos validar si son string vacios osea no se cambian todos, solo los que realmente son distintos
             await product.update({
                 name: typeof name === "string" ? name.trim() : name,
                 img: filename,
@@ -148,8 +147,7 @@ const productsController = {
                 categoryId,
             });
 
-            // Recién ahora que el producto se guardó, se borra la imagen anterior
-            // (antes se borraba al principio, aunque después la edición fallara)
+            // La imagen anterior se borra recién cuando el producto ya se guardó
             if (filename != null && lastImg && lastImg != filename) {
                 const filePath = path.join("uploads", lastImg);
 
@@ -222,7 +220,6 @@ const productsController = {
                 stock,
                 active,
                 categoryId,
-                //category: categoryFounded
             });
 
             res.status(201).json({

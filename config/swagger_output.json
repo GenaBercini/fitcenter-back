@@ -10,6 +10,14 @@
   "schemes": [
     "http"
   ],
+  "securityDefinitions": {
+    "BearerAuth": {
+      "type": "apiKey",
+      "name": "Authorization",
+      "in": "header",
+      "description": "Pegá: **Bearer &lt;token&gt;** (el token lo devuelve POST /users/login)"
+    }
+  },
   "paths": {
     "/webhook/stripe": {
       "post": {
@@ -850,6 +858,9 @@
           "201": {
             "description": "Created"
           },
+          "400": {
+            "description": "Bad Request"
+          },
           "500": {
             "description": "Internal Server Error"
           }
@@ -918,6 +929,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
           },
           "404": {
             "description": "Not Found"
@@ -1116,6 +1130,11 @@
             "name": "includeInactive",
             "in": "query",
             "type": "string"
+          },
+          {
+            "name": "professorId",
+            "in": "query",
+            "type": "string"
           }
         ],
         "responses": {
@@ -1286,6 +1305,11 @@
             "name": "includeInactive",
             "in": "query",
             "type": "string"
+          },
+          {
+            "name": "professorId",
+            "in": "query",
+            "type": "string"
           }
         ],
         "responses": {
@@ -1449,6 +1473,11 @@
         "parameters": [
           {
             "name": "includeInactive",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "instructorId",
             "in": "query",
             "type": "string"
           }
@@ -1673,6 +1702,9 @@
           "400": {
             "description": "Bad Request"
           },
+          "403": {
+            "description": "Forbidden"
+          },
           "404": {
             "description": "Not Found"
           },
@@ -1717,6 +1749,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "403": {
+            "description": "Forbidden"
           },
           "404": {
             "description": "Not Found"
@@ -1876,5 +1911,10 @@
         }
       }
     }
-  }
+  },
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ]
 }

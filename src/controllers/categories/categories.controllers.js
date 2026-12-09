@@ -88,8 +88,6 @@ const categoriesController = {
 
       const { name, active } = req.body;
 
-      // Antes se leía req.file.filename acá arriba y, si no venía imagen,
-      // el servidor se rompía con un 500 en vez de avisar que faltaba
       if (!name || !String(name).trim() || active === undefined || !req.file) {
         await removeUploadedFile(req.file);
         return res.status(400).json({
@@ -170,8 +168,7 @@ const categoriesController = {
         disabled: active,
       });
 
-      // Recién ahora que la categoría se guardó, se borra la imagen anterior
-      // (antes se borraba al principio, aunque después la edición fallara)
+      // La imagen anterior se borra recién cuando la categoría ya se guardó
       if (filename != null && lastImg && lastImg != filename) {
         const filePath = path.join("uploads", lastImg);
 

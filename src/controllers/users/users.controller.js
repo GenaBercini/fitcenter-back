@@ -12,9 +12,6 @@ import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
 
-/* ------------------------------------------------------------------ */
-/* Registro: reglas y ayudas                                           */
-/* ------------------------------------------------------------------ */
 export const IMAGEN_POR_DEFECTO =
   "https://cgkwvxeecaiaejwsuurm.supabase.co/storage/v1/object/public/user-images/public/4b194a8e-e783-4d30-8da4-3719363e89a8.png";
 
@@ -75,11 +72,8 @@ const ultimosReenvios = new Map();
 const emailYaRegistradoEnAuth = (error) =>
   error?.code === "email_exists" || /already (been )?registered/i.test(error?.message || "");
 
-/**
- * Crea la cuenta en Supabase Auth SIN que Supabase mande el mail, y devuelve el link
- * de confirmación para mandarlo nosotros. Si quedó una cuenta "a medias" de un registro
- * anterior que falló (existe en Supabase pero no en nuestra base), la borra y reintenta.
- */
+// Crea la cuenta en Supabase Auth sin que Supabase mande el mail y devuelve el link de confirmación.
+// Si quedó una cuenta a medias de un registro anterior, la borra y reintenta.
 const crearCuentaAuth = async ({ email, password, first_name, last_name, role }) => {
   const pedir = () =>
     supabase.auth.admin.generateLink({
@@ -342,9 +336,16 @@ const userController = {
       const user = await User.findByPk(id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
+      // Solo un admin puede cambiar el rol (si no, cualquiera se haría admin)
+      if (role && role !== user.role && req.user?.role !== "admin") {
+        return next(new ErrorResponse("No podés cambiar tu propio rol", 403));
+      }
+
+      // Profesores e instructores necesitan matrícula (la nueva o la que ya tenían)
+      const rolFinal = role || user.role;
       if (
-        role === "professor" ||
-        (role === "instructor" && !registration_number)
+        (rolFinal === "professor" || rolFinal === "instructor") &&
+        !(registration_number || user.registration_number)
       ) {
         return next(
           new ErrorResponse(
@@ -357,19 +358,8 @@ const userController = {
       if (image) {
         result = await updateUserImage(supabase, user.uid, image);
         if (!result.success)
-          return next(new ErrorResponse("Error al actualizar imagen", 400));
+          return next(new ErrorResponse(`Error al actualizar imagen: ${result.error}`, 400));
       }
-
-      // await user.update({
-      //   first_name: first_name || user.first_name,
-      //   last_name: last_name || user.last_name,
-      //   address: address || user.address,
-      //   phone: phone || user.phone,
-      //   email: email || user.email,
-      //   role: role || user.role,
-      //   registration_number: registration_number || user.registration_number,
-      //   image_url: image ? result.url : user.image_url,
-      // });
 
       await user.update({
         first_name,
@@ -379,24 +369,9 @@ const userController = {
         email,
         role,
         registration_number,
-        // const updatedUser = await user.update({
-        //   first_name: first_name || user.first_name,
-        //   last_name: last_name || user.last_name,
-        //   address: address || user.address,
-        //   phone: phone || user.phone,
-        //   matricula: matricula || user.matricula,
-        //   email: email || user.email,
-        //   role: role || user.role,
-        //   registration_number: registration_number || user.registration_number,
         image_url: image ? result.url : user.image_url,
       });
 
-      // res.status(201).json({
-      //   success: true,
-      //   message: "Usuario actualizado correctamente",
-      //   token: data.session?.access_token || "",
-      //   data: updatedUser,
-      // });
       res.status(200).json({
         success: true,
         message: "Usuario actualizado correctamente",
@@ -514,9 +489,8 @@ const userController = {
       next(error);
     }
   },
-  // Recibe el token que devuelve Supabase al volver de Google (o del link de confirmación
-  // del mail), y devuelve el usuario de nuestra base. Si entra con Google por primera vez,
-  // lo crea como cliente.
+  // Recibe el token de Supabase (Google o link de confirmación) y devuelve el usuario.
+  // Si entra con Google por primera vez, lo crea como cliente.
   googleSave: async (req, res, next) => {
     try {
       const { token } = req.body;
@@ -659,7 +633,6 @@ const userController = {
             membershipType,
           },
         },
-        // success_url: `${process.env.CLIENT_URL}/membership/success?session_id={CHECKOUT_SESSION_ID}`,
         success_url: `${process.env.CLIENT_URL}/membership/success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${process.env.CLIENT_URL}/membership/cancel`,
       });

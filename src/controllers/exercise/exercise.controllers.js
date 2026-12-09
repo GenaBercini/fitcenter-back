@@ -1,9 +1,6 @@
 import Exercise from "../../models/Exercise.js";
 import User from "../../models/User.js";
 
-/* ------------------------------------------------------------------ */
-/* Validaciones (las usan el alta y la edición, del admin y del profe) */
-/* ------------------------------------------------------------------ */
 const LIMITES_EJERCICIO = {
   name: { min: 2, max: 80 },
   typeEx: { min: 2, max: 40 },
@@ -15,10 +12,7 @@ const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
 const SOLO_LETRAS_TIPO = /^[\p{L} ,/-]+$/u; // letras, espacios, comas, guiones y barras
 const TIENE_LETRA = /\p{L}/u;
 
-/**
- * Devuelve un objeto { campo: "mensaje" } con los errores encontrados.
- * Con parcial = true solo se validan los campos que vinieron (para editar).
- */
+// Devuelve { campo: "mensaje" }; con parcial = true solo valida los campos que vinieron
 const validarEjercicio = ({ name, typeEx }, { parcial = false } = {}) => {
   const errores = {};
   const { name: limName, typeEx: limTipo } = LIMITES_EJERCICIO;
@@ -46,8 +40,8 @@ const validarEjercicio = ({ name, typeEx }, { parcial = false } = {}) => {
 const responderErrores = (res, errores) =>
   res.status(400).json({
     success: false,
-    msg: Object.values(errores)[0], // el primero, para mostrarlo en un cartel
-    errors: errores, // todos, por si el front quiere marcarlos campo por campo
+    msg: Object.values(errores)[0],
+    errors: errores,
   });
 
 // El ejercicio se asocia a un usuario que exista y tenga rol "professor"

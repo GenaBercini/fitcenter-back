@@ -1,12 +1,14 @@
 import dotenv from "dotenv";
 dotenv.config();
+// Valor por defecto para desarrollo
+process.env.CLIENT_URL ||= "http://localhost:5173";
 import express from "express";
 import sequelize from "./src/models/index.js";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import swaggerUi from "swagger-ui-express";
 import fs from "fs";
-import "./src/utils/membershipExpiration.js"
+import membershipExpiration from "./src/utils/membershipExpiration.js";
 import models from "./src/models/index.js";
 import errorHandler from "./src/utils/errorHandler.js";
 import categoriesRoutes from "./src/routes/routes.categories.js";
@@ -37,9 +39,8 @@ const server = express();
 server.use("/uploads", express.static("uploads"));
 
 server.post('/webhook/stripe', express.raw({ type: 'application/json' }), stripeController.stripeWebhook);
-server.set('port', 3000);
+server.set('port', process.env.PORT || 3000);
 
-// Middlewares
 server.use(express.json({ limit: "10mb" }));
 server.use(express.urlencoded({ limit: "10mb", extended: true }));
 server.use(cookieParser());
@@ -63,11 +64,12 @@ server.use("/inscription", inscriptionRoutes);
 server.use("/cart", cartRouter);
 server.use("/contact", contactRoutes);
 
-// Documentacion con Swagger
 server.use("/doc", swaggerUi.serve, swaggerUi.setup(swaggerFile));
 
-// Manejador de errores
 server.use(errorHandler);
+
+// Todos los días a las 00:00 las membresías vencidas pasan a Guest
+membershipExpiration();
 
 (async () => {
   try {

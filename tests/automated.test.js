@@ -69,7 +69,7 @@ test('3) calculateCartTotal suma los subtotales y actualiza el total del carrito
   }
 });
 
-test('4) membershipExpiration baja de estado a usuarios PRO vencidos', async () => {
+test('4) membershipExpiration pasa a Guest a los usuarios con membresía vencida', async () => {
   const originalSchedule = cron.schedule;
   const originalFindAll = User.findAll;
 
@@ -82,13 +82,12 @@ test('4) membershipExpiration baja de estado a usuarios PRO vencidos', async () 
 
     const expiredUser = {
       email: 'expired@example.com',
-      membershipType: 'PRO',
+      membershipType: 'Premium',
       membershipStartDate: new Date('2024-01-01'),
       membershipEndDate: new Date(Date.now() - 1000 * 60 * 60),
+      saved: false,
       async save() {
-        this.membershipType = 'INVITADO';
-        this.membershipStartDate = null;
-        this.membershipEndDate = null;
+        this.saved = true;
       },
     };
 
@@ -99,7 +98,8 @@ test('4) membershipExpiration baja de estado a usuarios PRO vencidos', async () 
     assert.equal(scheduledJobs[0].expression, '0 0 * * *');
 
     await scheduledJobs[0].callback();
-    assert.equal(expiredUser.membershipType, 'INVITADO');
+    assert.equal(expiredUser.saved, true);
+    assert.equal(expiredUser.membershipType, 'Guest');
     assert.equal(expiredUser.membershipStartDate, null);
     assert.equal(expiredUser.membershipEndDate, null);
   } finally {
@@ -249,4 +249,50 @@ test('6) flujo de integración: login exitoso y acceso a ruta protegida', async 
       });
     }
   }
+});
+
+test('7) addToCart no deja agregar más unidades que el stock', async () => {
+  const { default: Product } = await import('../src/models/Product.js');
+  const originalProductFindByPk = Product.findByPk;
+  const originalCartFindByPk = Cart.findByPk;
+  const originalItemFindOne = CartItem.findOne;
+
+  try {
+    Product.findByPk = async () => ({ id: 5, name: 'Creatina', price: 100, stock: 2, disabled: false });
+    Cart.findByPk = async () => ({ id: 9, userId: 7, status: 'Open' });
+    CartItem.findOne = async () => ({ quantity: 2 }); // ya tiene las 2 que hay
+
+    let errorRecibido;
+    const req = { params: { idCart: 9 }, body: { productId: 5 }, user: { id: 7, role: 'client' } };
+    await cartController.addToCart(req, {}, (err) => {
+      errorRecibido = err;
+    });
+
+    assert.equal(errorRecibido.statusCode, 400);
+    assert.match(errorRecibido.message, /stock/i);
+  } finally {
+    Product.findByPk = originalProductFindByPk;
+    Cart.findByPk = originalCartFindByPk;
+    CartItem.findOne = originalItemFindOne;
+  }
+});
+
+test('8) requireRole y requireSelfOrAdmin cortan con 403 a quien no corresponde', async () => {
+  const { requireRole, requireSelfOrAdmin } = await import('../src/middlewares/auth.js');
+
+  let err;
+  requireRole('admin')({ user: { id: 2, role: 'client' } }, {}, (e) => (err = e));
+  assert.equal(err.statusCode, 403);
+
+  err = 'sin llamar';
+  requireRole('admin', 'professor')({ user: { id: 3, role: 'professor' } }, {}, (e) => (err = e));
+  assert.equal(err, undefined);
+
+  err = 'sin llamar';
+  requireSelfOrAdmin()({ user: { id: 2, role: 'client' }, params: { userId: '5' } }, {}, (e) => (err = e));
+  assert.equal(err.statusCode, 403);
+
+  err = 'sin llamar';
+  requireSelfOrAdmin()({ user: { id: 2, role: 'client' }, params: { userId: '2' } }, {}, (e) => (err = e));
+  assert.equal(err, undefined);
 });

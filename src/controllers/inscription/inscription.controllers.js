@@ -1,13 +1,13 @@
-// controllers/inscription/inscription.controllers.js
 import Activity from "../../models/Activity.js";
 import Schedule from "../../models/Schedule.js";
 import Inscription from "../../models/Inscription.js";
 import User from "../../models/User.js";
 import Routine from "../../models/Routine.js";
 import Exercise from "../../models/Exercise.js";
+import sequelize from "../../../config/database.js";
+import { esDuenioOAdmin } from "../../middlewares/auth.js";
 
 const inscriptionController = {
-  // Create inscription (activity or schedule)
   createInscription: async (req, res) => {
     try {
       const { userId, activityId, scheduleId, routineId, type } = req.body;
@@ -18,6 +18,13 @@ const inscriptionController = {
           .json({ success: false, message: "User ID is required" });
       }
 
+      // Solo te podés inscribir a vos mismo (el admin puede inscribir a cualquiera)
+      if (!esDuenioOAdmin(req, userId)) {
+        return res
+          .status(403)
+          .json({ success: false, message: "No podés inscribir a otro usuario" });
+      }
+
       const user = await User.findByPk(userId);
       if (!user) {
         return res
@@ -25,35 +32,56 @@ const inscriptionController = {
           .json({ success: false, message: "User not found" });
       }
 
-      // Handle activity inscripcion
+      if (user.banned) {
+        return res.status(403).json({
+          success: false,
+          message: "Tu cuenta está suspendida. Hablá con el gimnasio.",
+        });
+      }
+
+      // Transacción con lock: evita que dos personas tomen el último cupo
       if (type === "activity") {
-        const activity = await Activity.findByPk(activityId);
-        if (!activity)
-          return res
-            .status(404)
-            .json({ success: false, message: "Activity not found" });
+        const t = await sequelize.transaction();
+        let activity, inscription;
+        try {
+          activity = await Activity.findByPk(activityId, { transaction: t, lock: t.LOCK.UPDATE });
+          if (!activity) {
+            await t.rollback();
+            return res
+              .status(404)
+              .json({ success: false, message: "Activity not found" });
+          }
 
-        if (activity.capacity <= 0)
-          return res
-            .status(400)
-            .json({ success: false, message: "No available spots" });
+          if (activity.capacity <= 0) {
+            await t.rollback();
+            return res
+              .status(400)
+              .json({ success: false, message: "No available spots" });
+          }
 
-        const already = await Inscription.findOne({
-          where: { userId, type: "activity" },
-        });
-        if (already)
-          return res
-            .status(400)
-            .json({ success: false, message: "You already have an activity" });
+          const already = await Inscription.findOne({
+            where: { userId, type: "activity" },
+            transaction: t,
+          });
+          if (already) {
+            await t.rollback();
+            return res
+              .status(400)
+              .json({ success: false, message: "You already have an activity" });
+          }
 
-        const inscription = await Inscription.create({
-          userId,
-          activityId,
-          type: "activity",
-        });
+          inscription = await Inscription.create(
+            { userId, activityId, type: "activity" },
+            { transaction: t },
+          );
 
-        activity.capacity -= 1;
-        await activity.save();
+          activity.capacity -= 1;
+          await activity.save({ transaction: t });
+          await t.commit();
+        } catch (error) {
+          await t.rollback();
+          throw error;
+        }
 
         return res.json({
           success: true,
@@ -62,48 +90,63 @@ const inscriptionController = {
         });
       }
 
-      // Handle schedule inscripcion
       if (type === "schedule") {
-        const schedule = await Schedule.findByPk(scheduleId);
-        if (!schedule)
-          return res
-            .status(404)
-            .json({ success: false, message: "Schedule not found" });
+        const t = await sequelize.transaction();
+        let inscription;
+        try {
+          const schedule = await Schedule.findByPk(scheduleId, { transaction: t, lock: t.LOCK.UPDATE });
+          if (!schedule) {
+            await t.rollback();
+            return res
+              .status(404)
+              .json({ success: false, message: "Schedule not found" });
+          }
 
-        if (schedule.capacity <= 0)
-          return res
-            .status(400)
-            .json({ success: false, message: "No available spots" });
+          if (schedule.capacity <= 0) {
+            await t.rollback();
+            return res
+              .status(400)
+              .json({ success: false, message: "No available spots" });
+          }
 
-        // User can't have more than 3 schedules
-        const userSchedules = await Inscription.findAll({
-          where: { userId, type: "schedule" },
-          include: { model: Schedule },
-        });
-
-        if (userSchedules.length >= 3)
-          return res
-            .status(400)
-            .json({ success: false, message: "You already have 3 schedules" });
-
-        // User no puede tener más de un turno el mismo día
-        const sameDay = userSchedules.find(
-          (insc) => insc.Schedule.day === schedule.day,
-        );
-        if (sameDay)
-          return res.status(400).json({
-            success: false,
-            message: "You already have a schedule that day",
+          // User can't have more than 3 schedules
+          const userSchedules = await Inscription.findAll({
+            where: { userId, type: "schedule" },
+            include: { model: Schedule },
+            transaction: t,
           });
 
-        const inscription = await Inscription.create({
-          userId,
-          scheduleId,
-          type: "schedule",
-        });
+          if (userSchedules.length >= 3) {
+            await t.rollback();
+            return res
+              .status(400)
+              .json({ success: false, message: "You already have 3 schedules" });
+          }
 
-        schedule.capacity -= 1;
-        await schedule.save();
+          // User no puede tener más de un turno el mismo día
+          const sameDay = userSchedules.find(
+            (insc) => insc.Schedule?.day === schedule.day,
+          );
+          if (sameDay) {
+            await t.rollback();
+            return res.status(400).json({
+              success: false,
+              message: "You already have a schedule that day",
+            });
+          }
+
+          inscription = await Inscription.create(
+            { userId, scheduleId, type: "schedule" },
+            { transaction: t },
+          );
+
+          schedule.capacity -= 1;
+          await schedule.save({ transaction: t });
+          await t.commit();
+        } catch (error) {
+          await t.rollback();
+          throw error;
+        }
 
         return res.json({
           success: true,
@@ -111,7 +154,6 @@ const inscriptionController = {
           inscription,
         });
       }
-      // Handle routine inscription
       if (type === "routine") {
         const routine = await Routine.findByPk(req.body.routineId, {
           include: {
@@ -156,7 +198,6 @@ const inscriptionController = {
     }
   },
 
-  // Get all inscriptions of a user
   getInscriptionsByUser: async (req, res) => {
     try {
       const { userId } = req.params;
@@ -182,7 +223,6 @@ const inscriptionController = {
           },
         ],
       });
-      // res.json(inscriptions);
       res.json({ data: inscriptions });
     } catch (err) {
       console.error(err);
@@ -190,7 +230,6 @@ const inscriptionController = {
     }
   },
 
-  // Delete inscription
   deleteInscription: async (req, res) => {
     try {
       const { id } = req.params;
@@ -203,18 +242,23 @@ const inscriptionController = {
           .status(404)
           .json({ success: false, message: "Inscription not found" });
 
-      // Restore capacity
-      if (inscription.type === "activity" && inscription.Activity) {
-        inscription.Activity.capacity += 1;
-        await inscription.Activity.save();
-      }
+      if (!esDuenioOAdmin(req, inscription.userId))
+        return res
+          .status(403)
+          .json({ success: false, message: "Esa inscripción no es tuya" });
 
-      if (inscription.type === "schedule" && inscription.Schedule) {
-        inscription.Schedule.capacity += 1;
-        await inscription.Schedule.save();
-      }
+      // Devolver el cupo y borrar la inscripción, todo junto o nada
+      await sequelize.transaction(async (t) => {
+        if (inscription.type === "activity" && inscription.Activity) {
+          await inscription.Activity.increment("capacity", { by: 1, transaction: t });
+        }
 
-      await inscription.destroy();
+        if (inscription.type === "schedule" && inscription.Schedule) {
+          await inscription.Schedule.increment("capacity", { by: 1, transaction: t });
+        }
+
+        await inscription.destroy({ transaction: t });
+      });
       res.json({ success: true, message: "Inscription removed successfully" });
     } catch (err) {
       console.error(err);
