@@ -296,3 +296,71 @@ test('8) requireRole y requireSelfOrAdmin cortan con 403 a quien no corresponde'
   requireSelfOrAdmin()({ user: { id: 2, role: 'client' }, params: { userId: '2' } }, {}, (e) => (err = e));
   assert.equal(err, undefined);
 });
+
+test('9) un cliente sin membresía Premium vigente no se puede anotar a una clase', async () => {
+  const { default: inscriptionController } = await import('../src/controllers/inscription/inscription.controllers.js');
+  const originalFindByPk = User.findByPk;
+
+  const responder = () => {
+    const res = { statusCode: 200 };
+    res.status = (code) => ((res.statusCode = code), res);
+    res.json = (payload) => ((res.payload = payload), res);
+    return res;
+  };
+  const pedido = { body: { userId: 7, activityId: 1, type: 'activity' }, user: { id: 7, role: 'client' } };
+
+  try {
+    User.findByPk = async () => ({ id: 7, role: 'client', banned: false, membershipType: 'Guest' });
+    let res = responder();
+    await inscriptionController.createInscription(pedido, res);
+    assert.equal(res.statusCode, 403);
+    assert.match(res.payload.message, /Premium/);
+
+    // Premium pero vencida
+    User.findByPk = async () => ({
+      id: 7, role: 'client', banned: false, membershipType: 'Premium',
+      membershipEndDate: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    });
+    res = responder();
+    await inscriptionController.createInscription(pedido, res);
+    assert.equal(res.statusCode, 403);
+
+    // Basic no alcanza para clases
+    User.findByPk = async () => ({ id: 7, role: 'client', banned: false, membershipType: 'Basic' });
+    res = responder();
+    await inscriptionController.createInscription(pedido, res);
+    assert.equal(res.statusCode, 403);
+  } finally {
+    User.findByPk = originalFindByPk;
+  }
+});
+
+test('10) loginUser no deja entrar a un profesor pendiente de aprobación', async () => {
+  const { default: usersController } = await import('../src/controllers/users/users.controller.js');
+  const originalSignIn = supabase.auth.signInWithPassword;
+  const originalFindOne = User.findOne;
+
+  try {
+    supabase.auth.signInWithPassword = async () => ({
+      data: { user: { id: 'uid-prof' }, session: { access_token: 'token' } },
+      error: null,
+    });
+    User.findOne = async () => ({ id: 3, role: 'professor', approved: false });
+
+    let cookiePuesta = false;
+    const res = { cookie: () => (cookiePuesta = true), json: () => {} };
+    let err;
+    await usersController.loginUser(
+      { body: { email: 'profe@example.com', password: 'PRofe123' } },
+      res,
+      (e) => (err = e),
+    );
+
+    assert.equal(err.statusCode, 403);
+    assert.equal(err.code, 'pending_approval');
+    assert.equal(cookiePuesta, false);
+  } finally {
+    supabase.auth.signInWithPassword = originalSignIn;
+    User.findOne = originalFindOne;
+  }
+});
