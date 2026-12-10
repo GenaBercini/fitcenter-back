@@ -5,8 +5,6 @@ import path from "path";
 import { Op } from "sequelize";
 import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
 
-// Multer guarda la imagen en uploads/ antes de que corra el controlador
-// Si el producto no se llega a crear, hay que borrarla para no dejar archivos sueltos
 const removeUploadedFile = async (file) => {
     if (!file) return;
     try {
@@ -147,7 +145,6 @@ const productsController = {
                 categoryId,
             });
 
-            // La imagen anterior se borra recién cuando el producto ya se guardó
             if (filename != null && lastImg && lastImg != filename) {
                 const filePath = path.join("uploads", lastImg);
 

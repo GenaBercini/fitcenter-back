@@ -2,7 +2,6 @@ import cron from "node-cron";
 import User from "../models/User.js";
 import { Op } from "sequelize";
 
-// Pasa a "Guest" a los usuarios cuya membresía (Basic o Premium) ya venció
 export const vencerMembresias = async () => {
   console.log("⏳ Verificando membresías vencidas...");
 
@@ -27,7 +26,6 @@ export const vencerMembresias = async () => {
   console.log(`✅ Revisión de membresías completada (${expiredUsers.length} vencidas)`);
 };
 
-// Programa la revisión todos los días a las 00:00 (se llama desde index.js)
 const membershipExpiration = () => {
   cron.schedule("0 0 * * *", async () => {
     try {

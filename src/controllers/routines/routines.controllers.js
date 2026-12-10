@@ -165,7 +165,6 @@ const routinesController = {
 
       await routine.update(cambios);
 
-      // Los ejercicios solo se reasignan si vino la lista (si no, quedan los que tenía)
       if (Array.isArray(exercises)) {
         await Exercise.update({ routineId: null }, { where: { routineId: id } });
         if (exercises.length > 0) {

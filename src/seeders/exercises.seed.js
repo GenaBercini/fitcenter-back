@@ -2,10 +2,6 @@ import Exercise from "../models/Exercise.js";
 import Routine from "../models/Routine.js";
 import User from "../models/User.js";
 
-// typeEx es el grupo muscular o el tipo de ejercicio.
-// routine es la rutina a la que pertenece (por su typeRoutine). Cada ejercicio
-// puede estar en una sola rutina; los que tienen routine: null quedan libres
-// para que un profesor los agregue a la rutina que quiera.
 const exercises = [
   { name: "Sentadilla con peso corporal", typeEx: "Piernas", routine: "Principiantes" },
   { name: "Flexiones de brazos", typeEx: "Pecho", routine: "Principiantes" },

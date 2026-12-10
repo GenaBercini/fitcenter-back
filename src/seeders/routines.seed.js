@@ -1,8 +1,6 @@
 import Routine from "../models/Routine.js";
 import User from "../models/User.js";
 
-// typeRoutine se usa como nombre de la rutina en el front.
-// descRoutine es un texto corto (el campo admite hasta 255 caracteres).
 const routines = [
   {
     typeRoutine: "Principiantes",
@@ -23,7 +21,6 @@ const routines = [
 ];
 
 const seedRoutines = async () => {
-  // Las rutinas las arma un profesor (usuario con rol "professor")
   const professor = await User.findOne({ where: { role: "professor" } });
   if (!professor) {
     console.log("❌ No hay ningún usuario con rol professor: no se crearon rutinas.");

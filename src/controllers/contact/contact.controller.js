@@ -32,9 +32,7 @@ const contactController = {
     try {
       await enviarMail({
         fromName: "FitCenter Web",
-        // A quién le llegan los mensajes del formulario
         to: process.env.CONTACT_TO || process.env.MAIL_FROM || process.env.SMTP_USER || "contacto@fitcenter.com",
-        // Al tocar "Responder" en el mail, la respuesta le llega a quien escribió
         replyTo: { name, address: email },
         subject: `Nuevo mensaje de contacto de ${name}`,
         text: `Nombre: ${name}\nEmail: ${email}\n\n${message}`,

@@ -260,7 +260,7 @@ test('7) addToCart no deja agregar más unidades que el stock', async () => {
   try {
     Product.findByPk = async () => ({ id: 5, name: 'Creatina', price: 100, stock: 2, disabled: false });
     Cart.findByPk = async () => ({ id: 9, userId: 7, status: 'Open' });
-    CartItem.findOne = async () => ({ quantity: 2 }); // ya tiene las 2 que hay
+    CartItem.findOne = async () => ({ quantity: 2 });
 
     let errorRecibido;
     const req = { params: { idCart: 9 }, body: { productId: 5 }, user: { id: 7, role: 'client' } };
@@ -316,7 +316,6 @@ test('9) un cliente sin membresía Premium vigente no se puede anotar a una clas
     assert.equal(res.statusCode, 403);
     assert.match(res.payload.message, /Premium/);
 
-    // Premium pero vencida
     User.findByPk = async () => ({
       id: 7, role: 'client', banned: false, membershipType: 'Premium',
       membershipEndDate: new Date(Date.now() - 24 * 60 * 60 * 1000),
@@ -325,7 +324,6 @@ test('9) un cliente sin membresía Premium vigente no se puede anotar a una clas
     await inscriptionController.createInscription(pedido, res);
     assert.equal(res.statusCode, 403);
 
-    // Basic no alcanza para clases
     User.findByPk = async () => ({ id: 7, role: 'client', banned: false, membershipType: 'Basic' });
     res = responder();
     await inscriptionController.createInscription(pedido, res);

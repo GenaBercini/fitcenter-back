@@ -4,7 +4,6 @@ import { requireAuth, soloAdmin } from "../middlewares/auth.js";
 
 const router = Router();
 
-// Ver los turnos pide sesión
 router.get("/", requireAuth, scheduleController.getAllSchedules);
 
 router.get("/:id", requireAuth, scheduleController.getScheduleById);

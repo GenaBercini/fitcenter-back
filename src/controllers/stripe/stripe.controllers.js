@@ -28,10 +28,9 @@ const stripeController = {
       const paymentIntent = session.payment_intent;
 
       if (metadata.cartId) {
-        // Marcar el carrito como pagado y descontar el stock, todo junto
         await sequelize.transaction(async (t) => {
           const cart = await Cart.findByPk(metadata.cartId, { transaction: t, lock: t.LOCK.UPDATE });
-          if (!cart || cart.status !== "Pending") return; // ya procesado o no existe
+          if (!cart || cart.status !== "Pending") return;
 
           cart.status = "Paid";
           cart.paymentDate = new Date();

@@ -5,11 +5,9 @@ const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 export const supabase = createClient(supabaseUrl, supabaseServiceRoleKey);
-// Formatos de foto de perfil que se aceptan y tamaño máximo (ya decodificada)
 const FORMATOS_FOTO = { png: "image/png", jpeg: "image/jpeg", jpg: "image/jpeg", webp: "image/webp" };
-const MAX_BYTES_FOTO = 5 * 1024 * 1024; // 5 MB
+const MAX_BYTES_FOTO = 5 * 1024 * 1024;
 
-// Se guarda siempre como public/<uid>.png; el tipo real va en contentType
 const rutaFoto = (uid) => `public/${uid}.png`;
 
 export async function createUserImage(supabase, uid, imageBase64) {
@@ -40,7 +38,6 @@ export async function createUserImage(supabase, uid, imageBase64) {
   }
 }
 
-// Borra la foto de perfil (se usa para deshacer un registro que falló a mitad de camino)
 export async function deleteUserImage(supabase, uid) {
   try {
     const { error } = await supabase.storage.from("user-images").remove([rutaFoto(uid)]);

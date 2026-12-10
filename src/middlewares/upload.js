@@ -12,7 +12,6 @@ const storage = multer.diskStorage({
   },
 });
 
-// Solo imágenes
 const fileFilter = (req, file, cb) => {
   if (
     file.mimetype === "image/png" ||

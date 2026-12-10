@@ -1,8 +1,6 @@
 import Product from "../models/Product.js";
 import Category from "../models/Category.js";
 
-// Las imágenes están en la carpeta uploads/ del back y se sirven en /uploads.
-// Los productos que se crean desde el dashboard también guardan solo el nombre del archivo.
 const OLD_SUPABASE_HOST = "cgkwvxeecaiaejwsuurm.supabase.co";
 
 const seedProducts = async () => {
@@ -63,8 +61,6 @@ const seedProducts = async () => {
       },
     });
 
-    // Los productos creados con el seed anterior apuntan al proyecto de Supabase
-    // que ya no existe. Se corrigen para que usen la imagen local.
     if (!created && product.img?.includes(OLD_SUPABASE_HOST)) {
       await product.update({ img: data.img });
       console.log(`🖼️ Imagen actualizada: ${product.name}`);

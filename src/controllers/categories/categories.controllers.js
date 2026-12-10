@@ -3,8 +3,6 @@ import fs from "fs";
 import path from "path";
 import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
 
-// Multer guarda la imagen en uploads/ antes de que corra el controlador.
-// Si la categoría no se llega a guardar, hay que borrarla para no dejar archivos sueltos.
 const removeUploadedFile = async (file) => {
   if (!file) return;
   try {
@@ -168,7 +166,6 @@ const categoriesController = {
         disabled: active,
       });
 
-      // La imagen anterior se borra recién cuando la categoría ya se guardó
       if (filename != null && lastImg && lastImg != filename) {
         const filePath = path.join("uploads", lastImg);
 

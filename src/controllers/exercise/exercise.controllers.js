@@ -6,13 +6,11 @@ const LIMITES_EJERCICIO = {
   typeEx: { min: 2, max: 40 },
 };
 
-// Saca espacios al principio/final y deja un solo espacio entre palabras
 const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
 
-const SOLO_LETRAS_TIPO = /^[\p{L} ,/-]+$/u; // letras, espacios, comas, guiones y barras
+const SOLO_LETRAS_TIPO = /^[\p{L} ,/-]+$/u;
 const TIENE_LETRA = /\p{L}/u;
 
-// Devuelve { campo: "mensaje" }; con parcial = true solo valida los campos que vinieron
 const validarEjercicio = ({ name, typeEx }, { parcial = false } = {}) => {
   const errores = {};
   const { name: limName, typeEx: limTipo } = LIMITES_EJERCICIO;
@@ -44,7 +42,6 @@ const responderErrores = (res, errores) =>
     errors: errores,
   });
 
-// El ejercicio se asocia a un usuario que exista y tenga rol "professor"
 const buscarProfesor = async (professorId) => {
   const id = Number(professorId);
   if (!Number.isInteger(id) || id <= 0) return null;
@@ -140,8 +137,6 @@ const exercisesControllers = {
         });
       }
 
-      // El ejercicio queda asociado al profesor (columna professorId).
-      // routineId se completa recién cuando el ejercicio se agrega a una rutina.
       const newExercise = await Exercise.create({
         name: limpiar(name),
         typeEx: limpiar(typeEx),
@@ -205,7 +200,6 @@ const exercisesControllers = {
       const errores = validarEjercicio({ name, typeEx }, { parcial: true });
       if (Object.keys(errores).length) return responderErrores(res, errores);
 
-      // Solo se actualiza lo que vino en el pedido
       const cambios = {};
       if (name !== undefined) cambios.name = limpiar(name);
       if (typeEx !== undefined) cambios.typeEx = limpiar(typeEx);

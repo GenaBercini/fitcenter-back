@@ -2,8 +2,6 @@ import { supabase } from "../../config/supabase.config.js";
 import User from "../models/User.js";
 import ErrorResponse from "../utils/errorConstructor.js";
 
-// El token llega en "Authorization: Bearer <token>" o en la cookie "sb-access-token"
-
 const leerToken = (req) => {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) return header.slice(7).trim();
@@ -13,7 +11,6 @@ const leerToken = (req) => {
 export const MENSAJE_PENDIENTE =
   "Tu cuenta está pendiente de aprobación. Un administrador tiene que habilitarla para que puedas entrar.";
 
-// Devuelve el usuario del token, o null si no hay token o no es válido
 export const usuarioDelToken = async (req) => {
   const token = leerToken(req);
   if (!token) return null;
@@ -22,7 +19,6 @@ export const usuarioDelToken = async (req) => {
   return User.findOne({ where: { uid: data.user.id } });
 };
 
-// Exige sesión iniciada: valida el token con Supabase y deja el usuario en req.user
 export const requireAuth = async (req, res, next) => {
   try {
     const token = leerToken(req);
@@ -44,7 +40,6 @@ export const requireAuth = async (req, res, next) => {
   }
 };
 
-// Exige uno de los roles indicados (usar después de requireAuth)
 export const requireRole =
   (...roles) =>
   (req, res, next) => {
@@ -55,11 +50,9 @@ export const requireRole =
     next();
   };
 
-// true si el usuario logueado es admin o es el dueño del id indicado
 export const esDuenioOAdmin = (req, userId) =>
   req.user?.role === "admin" || String(req.user?.id) === String(userId);
 
-// Exige que el :param de la URL sea el id del usuario logueado (o que sea admin)
 export const requireSelfOrAdmin =
   (param = "userId") =>
   (req, res, next) => {
@@ -69,5 +62,4 @@ export const requireSelfOrAdmin =
     next();
   };
 
-// Atajos para las rutas
 export const soloAdmin = [requireAuth, requireRole("admin")];

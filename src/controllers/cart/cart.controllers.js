@@ -103,7 +103,6 @@ const cartController = {
           attributes: ["name", "price", "img"],
         },
         {
-          // Solo cuentan los carritos pagados (no los abiertos ni los pendientes)
           model: Cart,
           as: "cart",
           attributes: [],
@@ -154,7 +153,6 @@ const cartController = {
         where: { cartId: cart.id, productId },
       });
 
-      // No se puede agregar más de lo que hay en stock
       const cantidadEnCarrito = item ? item.quantity : 0;
       if (cantidadEnCarrito + 1 > product.stock) {
         return next(
@@ -290,7 +288,6 @@ const cartController = {
       if (cart.items.length === 0)
         return next(new ErrorResponse("El carrito está vacío", 400));
 
-      // Revisar el stock antes de mandar a pagar (pudo cambiar desde que se agregó)
       const sinStock = cart.items.find(
         (item) => !item.product || item.product.disabled || item.quantity > item.product.stock,
       );
@@ -333,7 +330,6 @@ const cartController = {
     }
   },
 
-  // Si se cancela el pago en Stripe, el carrito vuelve a estar abierto con sus productos
   cancelCheckout: async (req, res, next) => {
     try {
       const userId = req.user.id;

@@ -7,7 +7,6 @@ const responderTipoRepetido = (res, existente) =>
     message: `Ya existe una membresía llamada "${existente.type}".`,
   });
 
-// El precio va en monthly_price (también se acepta "price")
 const leerPrecio = (body) => body.monthly_price ?? body.price;
 
 const membershipsController = {
@@ -77,7 +76,6 @@ const membershipsController = {
         if (existente) return responderTipoRepetido(res, existente);
       }
 
-      // Solo se actualiza lo que vino en el pedido
       const cambios = {};
       if (type !== undefined) cambios.type = String(type).trim();
       if (monthly_price !== undefined) cambios.monthly_price = monthly_price;

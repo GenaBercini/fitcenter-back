@@ -2,7 +2,6 @@ import { Router } from "express";
 import exercisesControllers from "../controllers/exercise/exercise.controllers.js";
 import { requireAuth, requireRole } from "../middlewares/auth.js";
 
-// Los ejercicios los manejan el admin y los profesores
 const staff = [requireAuth, requireRole("admin", "professor")];
 
 const router = Router();

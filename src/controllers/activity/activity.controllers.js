@@ -11,7 +11,6 @@ const INCLUDE_INSTRUCTOR = [
   },
 ];
 
-// Cuántas clases del MISMO tipo pueden estar dictándose al mismo tiempo
 const MAX_CLASES_A_LA_VEZ = 2;
 
 const LIMITES = {
@@ -20,10 +19,8 @@ const LIMITES = {
   capacity: { min: 1, max: 500 },
 };
 
-// Saca espacios al principio/final y deja un solo espacio entre palabras
 const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
 
-// "08:30" o "08:30:00" -> minutos desde las 00:00 (o null si no es una hora válida)
 const aMinutos = (hora) => {
   const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(hora ?? "").trim());
   if (!m) return null;
@@ -35,7 +32,6 @@ const aMinutos = (hora) => {
 
 const formatoHora = (hora) => String(hora ?? "").slice(0, 5);
 
-// Valida los datos de una clase; con parcial = true solo los campos que vinieron
 const validarClase = (datos, { parcial = false } = {}) => {
   const { name, description, startTime, endTime, capacity } = datos;
   const errores = {};
@@ -79,13 +75,11 @@ const responderErrores = (res, errores, status = 400) =>
     errors: errores,
   });
 
-// Controla que no haya más de MAX_CLASES_A_LA_VEZ clases del mismo tipo a la vez
 const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
   const condiciones = [where(fn("LOWER", fn("TRIM", col("name"))), limpiar(name).toLowerCase())];
   if (excludeId) condiciones.push({ id: { [Op.ne]: excludeId } });
   const mismoTipo = await Activity.findAll({ where: { [Op.and]: condiciones } });
 
-  // Clases del mismo tipo que se pisan (aunque sea en parte) con la nueva
   const pisadas = mismoTipo
     .map((a) => ({ clase: a, s: aMinutos(a.startTime), e: aMinutos(a.endTime) }))
     .filter(({ s, e }) => s !== null && e !== null && s < fin && inicio < e);
@@ -208,7 +202,6 @@ const activityController = {
       );
       if (Object.keys(errores).length) return responderErrores(res, errores);
 
-      // Para controlar horarios se usan los valores nuevos o, si no vinieron, los actuales
       const nombreFinal = name !== undefined ? name : activity.name;
       const inicio = aMinutos(startTime !== undefined ? startTime : activity.startTime);
       const fin = aMinutos(endTime !== undefined ? endTime : activity.endTime);

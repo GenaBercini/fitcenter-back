@@ -7,7 +7,6 @@ import Exercise from "../../models/Exercise.js";
 import sequelize from "../../../config/database.js";
 import { esDuenioOAdmin } from "../../middlewares/auth.js";
 
-// Qué membresía hace falta para cada tipo de inscripción (las clases grupales son del plan Premium)
 const MEMBRESIA_NECESARIA = {
   activity: ["Premium"],
   schedule: ["Basic", "Premium"],
@@ -50,7 +49,6 @@ const inscriptionController = {
         });
       }
 
-      // Los clientes necesitan la membresía paga y vigente
       const necesarias = MEMBRESIA_NECESARIA[type];
       if (user.role === "client" && necesarias && !tieneMembresia(user, necesarias)) {
         return res.status(403).json({
@@ -132,7 +130,6 @@ const inscriptionController = {
               .json({ success: false, message: "No available spots" });
           }
 
-          // User can't have more than 3 schedules
           const userSchedules = await Inscription.findAll({
             where: { userId, type: "schedule" },
             include: { model: Schedule },
@@ -146,7 +143,6 @@ const inscriptionController = {
               .json({ success: false, message: "You already have 3 schedules" });
           }
 
-          // User no puede tener más de un turno el mismo día
           const sameDay = userSchedules.find(
             (insc) => insc.Schedule?.day === schedule.day,
           );
@@ -270,7 +266,6 @@ const inscriptionController = {
           .status(403)
           .json({ success: false, message: "Esa inscripción no es tuya" });
 
-      // Devolver el cupo y borrar la inscripción, todo junto o nada
       await sequelize.transaction(async (t) => {
         if (inscription.type === "activity" && inscription.Activity) {
           await inscription.Activity.increment("capacity", { by: 1, transaction: t });

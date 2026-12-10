@@ -16,7 +16,6 @@ const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
 export const IMAGEN_POR_DEFECTO =
   "https://cgkwvxeecaiaejwsuurm.supabase.co/storage/v1/object/public/user-images/public/4b194a8e-e783-4d30-8da4-3719363e89a8.png";
 
-// Roles que alguien puede elegir al registrarse solo (admin se crea desde el dashboard)
 const ROLES_REGISTRO = ["client", "professor", "instructor"];
 
 const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
@@ -28,7 +27,6 @@ const REGLAS = {
   matricula: /^[A-Za-z0-9-]{2,30}$/,
 };
 
-// Misma regla que el front: 6 caracteres, 2 mayúsculas y un número
 const passwordValida = (p) =>
   typeof p === "string" && p.length >= 6 && (p.match(/[A-Z]/g) || []).length >= 2 && /[0-9]/.test(p);
 
@@ -48,13 +46,11 @@ const validarRegistro = (d) => {
   return errores;
 };
 
-// Solo se sube la foto si llegó una imagen nueva (data:image/...); si no, va la de por defecto
 const esFotoNueva = (image) => typeof image === "string" && image.startsWith("data:image/");
 
 const buscarUsuarioPorEmail = (email) =>
   User.findOne({ where: where(fn("LOWER", col("email")), email.toLowerCase()) });
 
-// Busca la cuenta de Supabase Auth con ese email (la API no permite filtrar por email)
 const buscarCuentaAuthPorEmail = async (email) => {
   const porPagina = 1000;
   for (let page = 1; page <= 20; page++) {
@@ -67,14 +63,11 @@ const buscarCuentaAuthPorEmail = async (email) => {
   return null;
 };
 
-// Último reenvío del mail de confirmación por email (para no mandar mails en ráfaga)
 const ultimosReenvios = new Map();
 
 const emailYaRegistradoEnAuth = (error) =>
   error?.code === "email_exists" || /already (been )?registered/i.test(error?.message || "");
 
-// Crea la cuenta en Supabase Auth sin que Supabase mande el mail y devuelve el link de confirmación.
-// Si quedó una cuenta a medias de un registro anterior, la borra y reintenta.
 const crearCuentaAuth = async ({ email, password, first_name, last_name, role }) => {
   const pedir = () =>
     supabase.auth.admin.generateLink({
@@ -104,7 +97,6 @@ const crearCuentaAuth = async ({ email, password, first_name, last_name, role })
   return { uid: data.user.id, link: data.properties.action_link };
 };
 
-// "Juan Carlos Pérez" -> { first_name: "Juan", last_name: "Carlos Pérez" }
 const separarNombre = (completo = "") => {
   const partes = limpiar(completo).split(" ").filter(Boolean);
   return { first_name: partes[0] || "", last_name: partes.slice(1).join(" ") || null };
@@ -112,7 +104,6 @@ const separarNombre = (completo = "") => {
 
 const userController = {
   createUser: async (req, res, next) => {
-    // Lo que se va creando, para deshacerlo si algo falla a mitad de camino
     let uid = null;
     let fotoSubida = false;
     let nuevoUsuario = null;
@@ -130,7 +121,6 @@ const userController = {
         image: req.body.image,
       };
 
-      // 1) Validar TODO antes de crear nada
       if (datos.role === "admin") {
         return next(new ErrorResponse("No se puede crear una cuenta de administrador desde el registro", 403));
       }
@@ -147,11 +137,9 @@ const userController = {
         return next(new ErrorResponse("Ya hay una cuenta registrada con ese email. Iniciá sesión.", 409));
       }
 
-      // 2) Cuenta en Supabase Auth (Supabase no manda mail: lo mandamos nosotros al final)
       const cuenta = await crearCuentaAuth(datos);
       uid = cuenta.uid;
 
-      // 3) Foto opcional: si no se puede subir, se usa la de por defecto y se avisa
       const avisos = [];
       let image_url = IMAGEN_POR_DEFECTO;
       if (esFotoNueva(datos.image)) {
@@ -167,8 +155,7 @@ const userController = {
         }
       }
 
-      // 4) Usuario en nuestra base. Profesores e instructores quedan pendientes,
-      // salvo que los cree un admin desde el dashboard
+      // Profesores e instructores quedan pendientes, salvo que los cree un admin desde el dashboard
       const esStaff = datos.role === "professor" || datos.role === "instructor";
       const quienCrea = esStaff ? await usuarioDelToken(req) : null;
       const aprobado = !esStaff || quienCrea?.role === "admin";
@@ -185,7 +172,6 @@ const userController = {
         approved: aprobado,
       });
 
-      // 5) Mail de confirmación (si no sale, se deshace todo para que se pueda reintentar)
       try {
         await enviarMailConfirmacion({ to: datos.email, nombre: datos.first_name, link: cuenta.link });
       } catch (err) {
@@ -205,7 +191,6 @@ const userController = {
         warnings: avisos,
       });
     } catch (error) {
-      // Deshacer lo que se haya creado, para no dejar cuentas a medias
       if (nuevoUsuario) await nuevoUsuario.destroy().catch((e) => console.error("Rollback usuario:", e.message));
       if (fotoSubida) await deleteUserImage(supabase, uid);
       if (uid) {
@@ -215,7 +200,6 @@ const userController = {
       next(error);
     }
   },
-  // Reenvía el mail para confirmar la cuenta (si el link venció o el mail no llegó).
   // Siempre responde lo mismo, para no revelar qué emails tienen cuenta.
   resendConfirmation: async (req, res, next) => {
     try {
@@ -239,7 +223,6 @@ const userController = {
       }
       ultimosReenvios.set(email, ahora);
 
-      // El link de acceso confirma el email al abrirlo y deja la sesión iniciada
       const { data, error: errLink } = await supabase.auth.admin.generateLink({
         type: "magiclink",
         email,
@@ -343,7 +326,6 @@ const userController = {
       const user = await User.findByPk(id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
-      // Mismas reglas que el registro, solo para los campos que vinieron
       const errores = {};
       if (first_name && !REGLAS.nombre.test(limpiar(first_name)))
         errores.first_name = "El nombre solo puede tener letras (2 a 50)";
@@ -373,7 +355,6 @@ const userController = {
         return next(new ErrorResponse("No podés cambiar tu propio rol", 403));
       }
 
-      // Profesores e instructores necesitan matrícula (la nueva o la que ya tenían)
       const rolFinal = role || user.role;
       if (
         (rolFinal === "professor" || rolFinal === "instructor") &&
@@ -468,7 +449,7 @@ const userController = {
           invalid_credentials: "Email o contraseña incorrectos",
         };
         const err = new ErrorResponse(mensajes[error.code] || error.message, 400);
-        err.code = error.code; // el front usa "email_not_confirmed" para ofrecer reenviar el mail
+        err.code = error.code;
         return next(err);
       }
 
@@ -544,8 +525,6 @@ const userController = {
       next(error);
     }
   },
-  // Recibe el token de Supabase (Google o link de confirmación) y devuelve el usuario.
-  // Si entra con Google por primera vez, lo crea como cliente.
   googleSave: async (req, res, next) => {
     try {
       const { token } = req.body;
@@ -561,8 +540,6 @@ const userController = {
       let nuevo = false;
 
       if (!userDB) {
-        // Supabase une las cuentas con el mismo email; si igual aparece otra cuenta nuestra
-        // con ese email, no la pisamos
         if (cuenta.email && (await buscarUsuarioPorEmail(cuenta.email))) {
           return next(
             new ErrorResponse(
