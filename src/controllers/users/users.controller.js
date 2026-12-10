@@ -30,11 +30,13 @@ const REGLAS = {
   email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   nombre: /^[\p{L}' -]{2,50}$/u,
   telefono: /^[0-9]{7,15}$/,
-  matricula: /^[A-Za-z0-9-]{2,30}$/,
 };
 
 const passwordValida = (p) =>
   typeof p === "string" && p.length >= 6 && (p.match(/[A-Z]/g) || []).length >= 2 && /[0-9]/.test(p);
+
+// La matrícula la genera el sistema a partir del id, así nunca se repite
+const matriculaPara = (user) => `${user.role === "professor" ? "PRO" : "INS"}-${String(user.id).padStart(5, "0")}`;
 
 const validarRegistro = (d) => {
   const errores = {};
@@ -47,8 +49,6 @@ const validarRegistro = (d) => {
   if (d.address && (d.address.length < 5 || d.address.length > 120))
     errores.address = "La dirección debe tener entre 5 y 120 caracteres";
   if (!ROLES_REGISTRO.includes(d.role)) errores.role = "Elegí si te registrás como cliente, profesor o instructor";
-  if ((d.role === "professor" || d.role === "instructor") && !REGLAS.matricula.test(d.registration_number))
-    errores.registration_number = "La matrícula es obligatoria (letras, números o guiones)";
   return errores;
 };
 
@@ -170,7 +170,6 @@ const userController = {
         email: limpiar(req.body.email).toLowerCase(),
         password: req.body.password,
         role: limpiar(req.body.role),
-        registration_number: limpiar(req.body.registration_number),
         image: req.body.image,
       };
 
@@ -220,10 +219,10 @@ const userController = {
         email: datos.email,
         uid,
         role: datos.role,
-        registration_number: esStaff ? datos.registration_number : null,
         image_url,
         approved: aprobado,
       });
+      if (esStaff) await nuevoUsuario.update({ registration_number: matriculaPara(nuevoUsuario) });
 
       try {
         await enviarMailConfirmacion({ to: datos.email, nombre: datos.first_name, link: cuenta.link });
@@ -388,8 +387,6 @@ const userController = {
         errores.phone = "El celular solo puede tener números (7 a 15)";
       if (address && (limpiar(address).length < 5 || limpiar(address).length > 120))
         errores.address = "La dirección debe tener entre 5 y 120 caracteres";
-      if (registration_number && !REGLAS.matricula.test(limpiar(registration_number)))
-        errores.registration_number = "La matrícula solo puede tener letras, números o guiones";
       if (Object.keys(errores).length) {
         return res.status(400).json({
           success: false,
@@ -409,17 +406,7 @@ const userController = {
       }
 
       const rolFinal = role || user.role;
-      if (
-        (rolFinal === "professor" || rolFinal === "instructor") &&
-        !(registration_number || user.registration_number)
-      ) {
-        return next(
-          new ErrorResponse(
-            "Los profesores e instructores deben tener un número de registro",
-            400,
-          ),
-        );
-      }
+      const esStaff = rolFinal === "professor" || rolFinal === "instructor";
       let result;
       if (image) {
         result = await updateUserImage(supabase, user.uid, image);
@@ -434,9 +421,9 @@ const userController = {
         phone,
         email,
         role,
-        registration_number,
         image_url: image ? result.url : user.image_url,
       });
+      if (esStaff && !user.registration_number) await user.update({ registration_number: matriculaPara(user) });
 
       res.status(200).json({
         success: true,
