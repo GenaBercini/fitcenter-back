@@ -1,8 +1,6 @@
 import Activity from "../models/Activity.js";
 import User from "../models/User.js";
 
-// Los nombres coinciden con los filtros de la página de actividades del front
-// (Hilado, CrossFit, Yoga y Zumba). Funcional es la clase nueva del blog.
 const activities = [
   {
     name: "Hilado",
@@ -42,7 +40,6 @@ const activities = [
 ];
 
 const seedActivities = async () => {
-  // Cada actividad necesita un instructor (usuario con rol "instructor")
   const instructor = await User.findOne({ where: { role: "instructor" } });
   if (!instructor) {
     console.log(

@@ -1,6 +1,5 @@
 import dotenv from "dotenv";
 dotenv.config();
-// Valor por defecto para desarrollo
 process.env.CLIENT_URL ||= "http://localhost:5173";
 import express from "express";
 import sequelize from "./src/models/index.js";
@@ -68,7 +67,6 @@ server.use("/doc", swaggerUi.serve, swaggerUi.setup(swaggerFile));
 
 server.use(errorHandler);
 
-// Todos los días a las 00:00 las membresías vencidas pasan a Guest
 membershipExpiration();
 
 (async () => {

@@ -9,13 +9,19 @@ import {
 import stripe from "../../../config/stripe.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
+import { usuarioDelToken, MENSAJE_PENDIENTE, MENSAJE_BAJA, MENSAJE_RECHAZO, errorDeCuenta, esDuenioOAdmin } from "../../middlewares/auth.js";
+import Activity from "../../models/Activity.js";
+import Schedule from "../../models/Schedule.js";
+import Inscription from "../../models/Inscription.js";
+import sequelize from "../../../config/database.js";
+import { activarMembresia, fecha, lineaMembresia, membresiaVigente, montoMembresia } from "../../utils/membresia.js";
+
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
 
 export const IMAGEN_POR_DEFECTO =
   "https://cgkwvxeecaiaejwsuurm.supabase.co/storage/v1/object/public/user-images/public/4b194a8e-e783-4d30-8da4-3719363e89a8.png";
 
-// Roles que alguien puede elegir al registrarse solo (admin se crea desde el dashboard)
 const ROLES_REGISTRO = ["client", "professor", "instructor"];
 
 const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
@@ -24,12 +30,13 @@ const REGLAS = {
   email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   nombre: /^[\p{L}' -]{2,50}$/u,
   telefono: /^[0-9]{7,15}$/,
-  matricula: /^[A-Za-z0-9-]{2,30}$/,
 };
 
-// Misma regla que el front: 6 caracteres, 2 mayúsculas y un número
 const passwordValida = (p) =>
   typeof p === "string" && p.length >= 6 && (p.match(/[A-Z]/g) || []).length >= 2 && /[0-9]/.test(p);
+
+// La matrícula la genera el sistema a partir del id, así nunca se repite
+const matriculaPara = (user) => `${user.role === "professor" ? "PRO" : "INS"}-${String(user.id).padStart(5, "0")}`;
 
 const validarRegistro = (d) => {
   const errores = {};
@@ -38,22 +45,18 @@ const validarRegistro = (d) => {
     errores.password = "La contraseña debe tener 6 caracteres, 2 mayúsculas y un número";
   if (!REGLAS.nombre.test(d.first_name)) errores.first_name = "El nombre solo puede tener letras (2 a 50)";
   if (!REGLAS.nombre.test(d.last_name)) errores.last_name = "El apellido solo puede tener letras (2 a 50)";
-  if (!REGLAS.telefono.test(d.phone)) errores.phone = "El celular solo puede tener números (7 a 15)";
-  if (d.address.length < 5 || d.address.length > 120)
+  if (d.phone && !REGLAS.telefono.test(d.phone)) errores.phone = "El celular solo puede tener números (7 a 15)";
+  if (d.address && (d.address.length < 5 || d.address.length > 120))
     errores.address = "La dirección debe tener entre 5 y 120 caracteres";
   if (!ROLES_REGISTRO.includes(d.role)) errores.role = "Elegí si te registrás como cliente, profesor o instructor";
-  if ((d.role === "professor" || d.role === "instructor") && !REGLAS.matricula.test(d.registration_number))
-    errores.registration_number = "La matrícula es obligatoria (letras, números o guiones)";
   return errores;
 };
 
-// Solo se sube la foto si llegó una imagen nueva (data:image/...); si no, va la de por defecto
 const esFotoNueva = (image) => typeof image === "string" && image.startsWith("data:image/");
 
 const buscarUsuarioPorEmail = (email) =>
   User.findOne({ where: where(fn("LOWER", col("email")), email.toLowerCase()) });
 
-// Busca la cuenta de Supabase Auth con ese email (la API no permite filtrar por email)
 const buscarCuentaAuthPorEmail = async (email) => {
   const porPagina = 1000;
   for (let page = 1; page <= 20; page++) {
@@ -66,14 +69,11 @@ const buscarCuentaAuthPorEmail = async (email) => {
   return null;
 };
 
-// Último reenvío del mail de confirmación por email (para no mandar mails en ráfaga)
 const ultimosReenvios = new Map();
 
 const emailYaRegistradoEnAuth = (error) =>
   error?.code === "email_exists" || /already (been )?registered/i.test(error?.message || "");
 
-// Crea la cuenta en Supabase Auth sin que Supabase mande el mail y devuelve el link de confirmación.
-// Si quedó una cuenta a medias de un registro anterior, la borra y reintenta.
 const crearCuentaAuth = async ({ email, password, first_name, last_name, role }) => {
   const pedir = () =>
     supabase.auth.admin.generateLink({
@@ -103,15 +103,60 @@ const crearCuentaAuth = async ({ email, password, first_name, last_name, role })
   return { uid: data.user.id, link: data.properties.action_link };
 };
 
-// "Juan Carlos Pérez" -> { first_name: "Juan", last_name: "Carlos Pérez" }
 const separarNombre = (completo = "") => {
   const partes = limpiar(completo).split(" ").filter(Boolean);
   return { first_name: partes[0] || "", last_name: partes.slice(1).join(" ") || null };
 };
 
+// Dar de baja no corta el mes ya pagado: frena la renovación y el plan sigue hasta que vence
+const suscripcionesActivas = async (user) => {
+  const subs = [];
+  for await (const sub of stripe.subscriptions.list({ status: "active", limit: 100 })) {
+    if (sub.metadata?.userId === String(user.id)) subs.push(sub);
+  }
+  return subs;
+};
+
+const frenarRenovacion = async (user, cancelar) => {
+  try {
+    for (const sub of await suscripcionesActivas(user)) {
+      await stripe.subscriptions.update(sub.id, { cancel_at_period_end: cancelar });
+    }
+  } catch (err) {
+    console.error("No se pudieron revisar las suscripciones de Stripe:", err.message);
+  }
+  await user.update({ membershipCancelled: cancelar });
+};
+
+const cambiarRenovacion = async (req, res, next, cancelar) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+    if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+    if (!membresiaVigente(user)) return next(new ErrorResponse("No tiene una membresía activa", 400));
+    if (!cancelar && !(await suscripcionesActivas(user)).length) {
+      return next(
+        new ErrorResponse(
+          `La suscripción ya terminó en Stripe y no se puede reactivar. El plan sigue hasta el ${fecha(user.membershipEndDate)} y después se puede pagar de nuevo.`,
+          409,
+        ),
+      );
+    }
+
+    await frenarRenovacion(user, cancelar);
+    res.json({
+      success: true,
+      message: cancelar
+        ? `Membresía dada de baja: sigue activa hasta el ${fecha(user.membershipEndDate)} y no se renueva`
+        : "La membresía se va a renovar normalmente",
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const userController = {
   createUser: async (req, res, next) => {
-    // Lo que se va creando, para deshacerlo si algo falla a mitad de camino
     let uid = null;
     let fotoSubida = false;
     let nuevoUsuario = null;
@@ -125,11 +170,9 @@ const userController = {
         email: limpiar(req.body.email).toLowerCase(),
         password: req.body.password,
         role: limpiar(req.body.role),
-        registration_number: limpiar(req.body.registration_number),
         image: req.body.image,
       };
 
-      // 1) Validar TODO antes de crear nada
       if (datos.role === "admin") {
         return next(new ErrorResponse("No se puede crear una cuenta de administrador desde el registro", 403));
       }
@@ -146,11 +189,9 @@ const userController = {
         return next(new ErrorResponse("Ya hay una cuenta registrada con ese email. Iniciá sesión.", 409));
       }
 
-      // 2) Cuenta en Supabase Auth (Supabase no manda mail: lo mandamos nosotros al final)
       const cuenta = await crearCuentaAuth(datos);
       uid = cuenta.uid;
 
-      // 3) Foto opcional: si no se puede subir, se usa la de por defecto y se avisa
       const avisos = [];
       let image_url = IMAGEN_POR_DEFECTO;
       if (esFotoNueva(datos.image)) {
@@ -166,21 +207,23 @@ const userController = {
         }
       }
 
-      // 4) Usuario en nuestra base
+      // Profesores e instructores quedan pendientes, salvo que los cree un admin desde el dashboard
       const esStaff = datos.role === "professor" || datos.role === "instructor";
+      const quienCrea = esStaff ? await usuarioDelToken(req) : null;
+      const aprobado = !esStaff || quienCrea?.role === "admin";
       nuevoUsuario = await User.create({
         first_name: datos.first_name,
         last_name: datos.last_name,
-        address: datos.address,
-        phone: datos.phone,
+        address: datos.address || null,
+        phone: datos.phone || null,
         email: datos.email,
         uid,
         role: datos.role,
-        registration_number: esStaff ? datos.registration_number : null,
         image_url,
+        approved: aprobado,
       });
+      if (esStaff) await nuevoUsuario.update({ registration_number: matriculaPara(nuevoUsuario) });
 
-      // 5) Mail de confirmación (si no sale, se deshace todo para que se pueda reintentar)
       try {
         await enviarMailConfirmacion({ to: datos.email, nombre: datos.first_name, link: cuenta.link });
       } catch (err) {
@@ -193,12 +236,13 @@ const userController = {
 
       res.status(201).json({
         success: true,
-        msg: `Te mandamos un mail a ${datos.email} para confirmar tu cuenta.`,
+        msg: aprobado
+          ? `Te mandamos un mail a ${datos.email} para confirmar tu cuenta.`
+          : `Te mandamos un mail a ${datos.email} para confirmar tu cuenta. Además, un administrador tiene que aprobarla antes de que puedas entrar.`,
         data: nuevoUsuario,
         warnings: avisos,
       });
     } catch (error) {
-      // Deshacer lo que se haya creado, para no dejar cuentas a medias
       if (nuevoUsuario) await nuevoUsuario.destroy().catch((e) => console.error("Rollback usuario:", e.message));
       if (fotoSubida) await deleteUserImage(supabase, uid);
       if (uid) {
@@ -208,7 +252,6 @@ const userController = {
       next(error);
     }
   },
-  // Reenvía el mail para confirmar la cuenta (si el link venció o el mail no llegó).
   // Siempre responde lo mismo, para no revelar qué emails tienen cuenta.
   resendConfirmation: async (req, res, next) => {
     try {
@@ -232,7 +275,6 @@ const userController = {
       }
       ultimosReenvios.set(email, ahora);
 
-      // El link de acceso confirma el email al abrirlo y deja la sesión iniciada
       const { data, error: errLink } = await supabase.auth.admin.generateLink({
         type: "magiclink",
         email,
@@ -336,24 +378,35 @@ const userController = {
       const user = await User.findByPk(id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
+      const errores = {};
+      if (first_name && !REGLAS.nombre.test(limpiar(first_name)))
+        errores.first_name = "El nombre solo puede tener letras (2 a 50)";
+      if (last_name && !REGLAS.nombre.test(limpiar(last_name)))
+        errores.last_name = "El apellido solo puede tener letras (2 a 50)";
+      if (phone && !REGLAS.telefono.test(limpiar(phone).replace(/[\s-]/g, "")))
+        errores.phone = "El celular solo puede tener números (7 a 15)";
+      if (address && (limpiar(address).length < 5 || limpiar(address).length > 120))
+        errores.address = "La dirección debe tener entre 5 y 120 caracteres";
+      if (Object.keys(errores).length) {
+        return res.status(400).json({
+          success: false,
+          message: Object.values(errores)[0],
+          errors: errores,
+        });
+      }
+
+      // El email es el de la cuenta de Supabase: si cambiara solo acá, no podría iniciar sesión
+      if (email && limpiar(email).toLowerCase() !== user.email) {
+        return next(new ErrorResponse("El email no se puede cambiar", 400));
+      }
+
       // Solo un admin puede cambiar el rol (si no, cualquiera se haría admin)
       if (role && role !== user.role && req.user?.role !== "admin") {
         return next(new ErrorResponse("No podés cambiar tu propio rol", 403));
       }
 
-      // Profesores e instructores necesitan matrícula (la nueva o la que ya tenían)
       const rolFinal = role || user.role;
-      if (
-        (rolFinal === "professor" || rolFinal === "instructor") &&
-        !(registration_number || user.registration_number)
-      ) {
-        return next(
-          new ErrorResponse(
-            "Los profesores e instructores deben tener un número de registro",
-            400,
-          ),
-        );
-      }
+      const esStaff = rolFinal === "professor" || rolFinal === "instructor";
       let result;
       if (image) {
         result = await updateUserImage(supabase, user.uid, image);
@@ -368,13 +421,55 @@ const userController = {
         phone,
         email,
         role,
-        registration_number,
         image_url: image ? result.url : user.image_url,
       });
+      if (esStaff && !user.registration_number) await user.update({ registration_number: matriculaPara(user) });
 
       res.status(200).json({
         success: true,
         message: "Usuario actualizado correctamente",
+        data: user,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+  statusUser: async (req, res, next) => {
+    try {
+      const { disabled } = req.body || {};
+      if (typeof disabled !== "boolean") return next(new ErrorResponse("Falta el estado de la cuenta", 400));
+      const user = await User.findByPk(req.params.id);
+      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+      if (user.role === "admin") {
+        return next(new ErrorResponse("No se puede dar de baja a un administrador", 400));
+      }
+
+      await user.update({ disabled });
+      if (disabled && user.role === "client" && membresiaVigente(user) && !user.membershipCancelled) {
+        await frenarRenovacion(user, true);
+      }
+      res.json({
+        success: true,
+        message: disabled ? "Cuenta dada de baja" : "Cuenta habilitada de nuevo",
+        data: user,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  approveUser: async (req, res, next) => {
+    try {
+      const user = await User.findByPk(req.params.id);
+      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+
+      const rechazar = req.body?.rejected === true;
+      const approved = !rechazar && req.body?.approved !== false;
+      await user.update({ approved, rejected: rechazar });
+
+      res.status(200).json({
+        success: true,
+        message: rechazar ? "Solicitud rechazada" : approved ? "Cuenta aprobada" : "Cuenta pasada a pendiente",
         data: user,
       });
     } catch (error) {
@@ -389,7 +484,26 @@ const userController = {
       const user = await User.findByPk(id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
-      await user.destroy();
+      const clases = await Activity.count({ where: { instructorId: user.id } });
+      if (clases) {
+        return next(
+          new ErrorResponse(`Este instructor dicta ${clases} clase(s). Asignalas a otro instructor o borralas antes de eliminarlo.`, 409),
+        );
+      }
+
+      await sequelize.transaction(async (t) => {
+        const inscripciones = await Inscription.findAll({
+          where: { userId: user.id },
+          include: [Activity, Schedule],
+          transaction: t,
+        });
+        for (const inscripcion of inscripciones) {
+          const lugar = inscripcion.type === "activity" ? inscripcion.Activity : inscripcion.type === "schedule" ? inscripcion.Schedule : null;
+          if (lugar) await lugar.increment("capacity", { by: 1, transaction: t });
+          await inscripcion.destroy({ transaction: t });
+        }
+        await user.destroy({ transaction: t });
+      });
       res.status(201).json({
         success: true,
         message: "Usuario eliminado correctamente",
@@ -419,7 +533,16 @@ const userController = {
           invalid_credentials: "Email o contraseña incorrectos",
         };
         const err = new ErrorResponse(mensajes[error.code] || error.message, 400);
-        err.code = error.code; // el front usa "email_not_confirmed" para ofrecer reenviar el mail
+        err.code = error.code;
+        return next(err);
+      }
+
+      const userDB = await User.findOne({ where: { uid: data.user.id } });
+      if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
+      const bloqueo = errorDeCuenta(userDB);
+      if (bloqueo) {
+        const err = new ErrorResponse(bloqueo.mensaje, 403);
+        err.code = bloqueo.code;
         return next(err);
       }
 
@@ -429,9 +552,6 @@ const userController = {
         sameSite: "lax",
         maxAge: 1000 * 60 * 60 * 24,
       });
-
-      const userDB = await User.findOne({ where: { uid: data.user.id } });
-      if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
 
       res.json({
         success: true,
@@ -456,6 +576,7 @@ const userController = {
 
       const userDB = await User.findOne({ where: { uid: data.user.id } });
       if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
+      if (errorDeCuenta(userDB)) return next(new ErrorResponse(errorDeCuenta(userDB).mensaje, 403));
       res.json({
         success: true,
         message: "Sesion encontrada",
@@ -489,8 +610,6 @@ const userController = {
       next(error);
     }
   },
-  // Recibe el token de Supabase (Google o link de confirmación) y devuelve el usuario.
-  // Si entra con Google por primera vez, lo crea como cliente.
   googleSave: async (req, res, next) => {
     try {
       const { token } = req.body;
@@ -506,8 +625,6 @@ const userController = {
       let nuevo = false;
 
       if (!userDB) {
-        // Supabase une las cuentas con el mismo email; si igual aparece otra cuenta nuestra
-        // con ese email, no la pisamos
         if (cuenta.email && (await buscarUsuarioPorEmail(cuenta.email))) {
           return next(
             new ErrorResponse(
@@ -530,6 +647,25 @@ const userController = {
         nuevo = true;
       }
 
+      if (userDB.disabled) {
+        const err = new ErrorResponse(MENSAJE_BAJA, 403);
+        err.code = "account_disabled";
+        return next(err);
+      }
+      if (userDB.rejected) {
+        const err = new ErrorResponse(MENSAJE_RECHAZO, 403);
+        err.code = "account_rejected";
+        return next(err);
+      }
+      if (!userDB.approved) {
+        const err = new ErrorResponse(
+          "¡Listo, confirmaste tu email! " + MENSAJE_PENDIENTE,
+          403
+        );
+        err.code = "pending_approval";
+        return next(err);
+      }
+
       res.cookie("sb-access-token", token, {
         httpOnly: true,
         sameSite: "lax",
@@ -547,6 +683,44 @@ const userController = {
       next(error);
     }
   },
+  cancelMembership: async (req, res, next) => cambiarRenovacion(req, res, next, true),
+
+  resumeMembership: async (req, res, next) => cambiarRenovacion(req, res, next, false),
+
+
+  membershipPrices: async (req, res, next) => {
+    try {
+      const [Basic, Premium] = await Promise.all([montoMembresia("Basic"), montoMembresia("Premium")]);
+      res.json({ success: true, data: { Basic, Premium } });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  confirmMembership: async (req, res, next) => {
+    try {
+      const { sessionId } = req.body || {};
+      if (!sessionId) return next(new ErrorResponse("Falta el id del pago", 400));
+
+      const session = await stripe.checkout.sessions.retrieve(sessionId, {
+        expand: ["subscription.latest_invoice"],
+      });
+      const metadata = session.metadata || {};
+      if (metadata.membershipPayment !== "true" || !esDuenioOAdmin(req, metadata.userId)) {
+        return next(new ErrorResponse("Ese pago no es tuyo", 403));
+      }
+      const invoice = session.subscription?.latest_invoice;
+      if (session.payment_status !== "paid" || !invoice?.id) {
+        return next(new ErrorResponse("El pago todavía no se acreditó", 409));
+      }
+
+      const user = await activarMembresia({ userId: metadata.userId, membershipType: metadata.membershipType, invoice });
+      res.json({ success: true, message: "Membresía activada", data: user });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   createCheckoutMembership: async (req, res, next) => {
     const { userId } = req.params;
     const { membershipType } = req.body;
@@ -567,11 +741,20 @@ const userController = {
         );
       }
 
-      const priceId =
-        membershipType === "Basic"
-          ? process.env.PRICE_BASIC
-          : process.env.PRICE_PREMIUM;
-      if (!priceId) {
+      const user = await User.findByPk(userId);
+      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+
+      if (membresiaVigente(user)) {
+        return next(
+          new ErrorResponse(
+            `Ya tenés el plan ${user.membershipType} hasta el ${fecha(user.membershipEndDate)} y se renueva solo cada mes.`,
+            400,
+          ),
+        );
+      }
+
+      const linea = await lineaMembresia(membershipType);
+      if (!linea) {
         return next(
           new ErrorResponse(
             `No se encontró PRICE para ${membershipType}. Revise las variables de entorno PRICE_BASIC / PRICE_PREMIUM`,
@@ -580,47 +763,10 @@ const userController = {
         );
       }
 
-      let priceObj;
-      try {
-        priceObj = await stripe.prices.retrieve(priceId);
-      } catch (err) {
-        return next(
-          new ErrorResponse(
-            `Error al validar el Price en Stripe: ${err.message}`,
-            400,
-          ),
-        );
-      }
-
-      if (!priceObj) {
-        return next(
-          new ErrorResponse(
-            "Price no encontrado en Stripe. Verifique el ID de precio.",
-            400,
-          ),
-        );
-      }
-
-      if (!priceObj.recurring) {
-        return next(
-          new ErrorResponse(
-            "El Price configurado no es recurrente. Para suscripciones el Price en Stripe debe tener un campo `recurring` (usar un Price de tipo suscripción).",
-            400,
-          ),
-        );
-      }
-      const user = await User.findByPk(userId);
-      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
-
       const session = await stripe.checkout.sessions.create({
         mode: "subscription",
         payment_method_collection: "always",
-        line_items: [
-          {
-            price: priceId,
-            quantity: 1,
-          },
-        ],
+        line_items: [linea],
         metadata: {
           userId,
           membershipPayment: "true",
@@ -637,8 +783,6 @@ const userController = {
         cancel_url: `${process.env.CLIENT_URL}/membership/cancel`,
       });
 
-      user.membershipType = "Pending";
-      await user.save();
       res.json({
         success: true,
         message: "Sesión de checkout creada",

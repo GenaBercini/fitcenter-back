@@ -1,30 +1,16 @@
 import multer from "multer";
-import path from "path";
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads");
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const name = `${file.fieldname}-${Date.now()}${ext}`;
-    cb(null, name);
-  },
-});
+const TIPOS = ["image/png", "image/jpg", "image/jpeg", "image/webp"];
 
-// Solo imágenes
 const fileFilter = (req, file, cb) => {
-  if (
-    file.mimetype === "image/png" ||
-    file.mimetype === "image/jpg" ||
-    file.mimetype === "image/jpeg"
-  ) {
-    cb(null, true);
-  } else {
-    cb(new Error("Solo se permiten imágenes (jpg, jpeg, png)"), false);
-  }
+  if (TIPOS.includes(file.mimetype)) cb(null, true);
+  else cb(new Error("Solo se permiten imágenes (jpg, png o webp)"), false);
 };
 
-const upload = multer({ storage, fileFilter });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter,
+  limits: { fileSize: 8 * 1024 * 1024 },
+});
 
 export default upload;

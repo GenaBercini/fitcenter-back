@@ -11,7 +11,6 @@ const INCLUDE_INSTRUCTOR = [
   },
 ];
 
-// Cuántas clases del MISMO tipo pueden estar dictándose al mismo tiempo
 const MAX_CLASES_A_LA_VEZ = 2;
 
 const LIMITES = {
@@ -20,10 +19,8 @@ const LIMITES = {
   capacity: { min: 1, max: 500 },
 };
 
-// Saca espacios al principio/final y deja un solo espacio entre palabras
 const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
 
-// "08:30" o "08:30:00" -> minutos desde las 00:00 (o null si no es una hora válida)
 const aMinutos = (hora) => {
   const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(hora ?? "").trim());
   if (!m) return null;
@@ -35,7 +32,6 @@ const aMinutos = (hora) => {
 
 const formatoHora = (hora) => String(hora ?? "").slice(0, 5);
 
-// Valida los datos de una clase; con parcial = true solo los campos que vinieron
 const validarClase = (datos, { parcial = false } = {}) => {
   const { name, description, startTime, endTime, capacity } = datos;
   const errores = {};
@@ -79,13 +75,11 @@ const responderErrores = (res, errores, status = 400) =>
     errors: errores,
   });
 
-// Controla que no haya más de MAX_CLASES_A_LA_VEZ clases del mismo tipo a la vez
 const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
   const condiciones = [where(fn("LOWER", fn("TRIM", col("name"))), limpiar(name).toLowerCase())];
   if (excludeId) condiciones.push({ id: { [Op.ne]: excludeId } });
   const mismoTipo = await Activity.findAll({ where: { [Op.and]: condiciones } });
 
-  // Clases del mismo tipo que se pisan (aunque sea en parte) con la nueva
   const pisadas = mismoTipo
     .map((a) => ({ clase: a, s: aMinutos(a.startTime), e: aMinutos(a.endTime) }))
     .filter(({ s, e }) => s !== null && e !== null && s < fin && inicio < e);
@@ -112,6 +106,10 @@ const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
   return `No puede haber más de ${MAX_CLASES_A_LA_VEZ} clases de "${nombre}" a la vez. En ese horario ya están las de ${horarios}.`;
 };
 
+const esAdmin = (req) => req.user?.role === "admin";
+const esAjena = (req, instructorId) => !esAdmin(req) && String(instructorId) !== String(req.user?.id);
+const NO_ES_TUYA = { success: false, msg: "Solo podés modificar tus propias clases" };
+
 const activityController = {
   getAllActivities: async (req, res) => {
     try {
@@ -127,7 +125,7 @@ const activityController = {
       res.status(200).json(activities);
     } catch (err) {
       console.error("Error al obtener actividades:", err);
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 
@@ -141,11 +139,11 @@ const activityController = {
         include: INCLUDE_INSTRUCTOR,
       });
 
-      if (!activity) return res.status(404).send("Activity not found");
+      if (!activity) return res.status(404).send("Clase no encontrada");
       res.json(activity);
     } catch (err) {
       console.error("Error al obtener actividad:", err);
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 
@@ -156,6 +154,9 @@ const activityController = {
       const errores = validarClase({ name, description, startTime, endTime, capacity });
       if (!instructorId) errores.instructorId = "Elegí el instructor que dicta la clase";
       if (Object.keys(errores).length) return responderErrores(res, errores);
+      if (esAjena(req, instructorId)) {
+        return res.status(403).json({ success: false, msg: "Solo podés crear clases a tu nombre" });
+      }
 
       const inicio = aMinutos(startTime);
       const fin = aMinutos(endTime);
@@ -199,6 +200,7 @@ const activityController = {
       if (!activity) {
         return res.status(404).json({ success: false, msg: "Clase no encontrada" });
       }
+      if (esAjena(req, activity.instructorId)) return res.status(403).json(NO_ES_TUYA);
 
       const { name, startTime, endTime, capacity, description, instructorId } = req.body;
 
@@ -208,7 +210,6 @@ const activityController = {
       );
       if (Object.keys(errores).length) return responderErrores(res, errores);
 
-      // Para controlar horarios se usan los valores nuevos o, si no vinieron, los actuales
       const nombreFinal = name !== undefined ? name : activity.name;
       const inicio = aMinutos(startTime !== undefined ? startTime : activity.startTime);
       const fin = aMinutos(endTime !== undefined ? endTime : activity.endTime);
@@ -224,6 +225,9 @@ const activityController = {
       if (description !== undefined) cambios.description = description ? limpiar(description) : null;
 
       if (instructorId !== undefined && String(instructorId) !== String(activity.instructorId)) {
+        if (!esAdmin(req)) {
+          return res.status(403).json({ success: false, msg: "Solo el admin puede cambiar el instructor" });
+        }
         const instructor = await buscarUsuarioConRol(instructorId, "instructor");
         if (!instructor) {
           return responderErrores(res, {
@@ -254,10 +258,11 @@ const activityController = {
   statusActivity: async (req, res) => {
     const { disabled } = req.body;
     if (typeof disabled !== "boolean") {
-      return res.status(400).json({ message: "disabled debe ser booleano" });
+      return res.status(400).json({ message: "Falta el estado de la clase" });
     }
     const activity = await Activity.findByPk(req.params.id);
-    if (!activity) return res.status(404).json({ message: "Activity not found" });
+    if (!activity) return res.status(404).json({ message: "Clase no encontrada" });
+    if (esAjena(req, activity.instructorId)) return res.status(403).json(NO_ES_TUYA);
     await activity.update({ disabled });
     res.json(activity);
   },
@@ -268,9 +273,10 @@ const activityController = {
       if (!activity) {
         return res.status(404).json({ success: false, msg: "Clase no encontrada" });
       }
+      if (esAjena(req, activity.instructorId)) return res.status(403).json(NO_ES_TUYA);
 
       await activity.destroy();
-      res.json({ success: true, message: "Activity deleted", id: req.params.id });
+      res.json({ success: true, message: "Clase eliminada", id: req.params.id });
     } catch (err) {
       console.error("Error al eliminar actividad:", err);
       res.status(500).json({ success: false, msg: "Error al eliminar la clase" });
@@ -285,7 +291,7 @@ const activityController = {
       if (!activity || activity.disabled) {
         return res
           .status(404)
-          .json({ success: false, message: "Activity not found" });
+          .json({ success: false, message: "Clase no encontrada" });
       }
 
       if (activity.capacity > 0) {
@@ -304,7 +310,7 @@ const activityController = {
       }
     } catch (err) {
       console.error("Error en inscripción:", err);
-      res.status(500).json({ success: false, message: "Database error" });
+      res.status(500).json({ success: false, message: "Error en la base de datos" });
     }
   },
 };

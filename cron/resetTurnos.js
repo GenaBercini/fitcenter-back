@@ -2,7 +2,6 @@ import cron from "node-cron";
 import Schedule from "../src/models/Schedule.js";
 import Inscription from "../src/models/Inscription.js";
 
-//  CRON: se ejecuta todos los domingos a las 12 PM (hora del servidor)
 cron.schedule("0 12 * * 0", async () => {
   try {
     const deletedCount = await Inscription.destroy({

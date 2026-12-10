@@ -1,6 +1,5 @@
 import Membership from "../models/Membership.js";
 
-// Mismos planes y precios que muestra el front (src/pages/MembershipPlan.jsx)
 const memberships = [
   { type: "Basic", monthly_price: 20 },
   { type: "Premium", monthly_price: 30 },

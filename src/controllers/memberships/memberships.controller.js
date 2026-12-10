@@ -7,7 +7,6 @@ const responderTipoRepetido = (res, existente) =>
     message: `Ya existe una membresía llamada "${existente.type}".`,
   });
 
-// El precio va en monthly_price (también se acepta "price")
 const leerPrecio = (body) => body.monthly_price ?? body.price;
 
 const membershipsController = {
@@ -32,7 +31,7 @@ const membershipsController = {
 
       res.status(201).json(newMembership);
     } catch (error) {
-      res.status(500).json({ message: "Error creating membership", error });
+      res.status(500).json({ message: "Error al crear la membresía", error });
     }
   },
 
@@ -45,7 +44,7 @@ const membershipsController = {
       );
       res.json(memberships);
     } catch (error) {
-      res.status(500).json({ message: "Error fetching memberships", error });
+      res.status(500).json({ message: "Error al obtener las membresías", error });
     }
   },
 
@@ -54,11 +53,11 @@ const membershipsController = {
       const { id } = req.params;
       const membership = await Membership.findByPk(id);
       if (!membership)
-        return res.status(404).json({ message: "Membership not found" });
+        return res.status(404).json({ message: "Membresía no encontrada" });
 
       res.json(membership);
     } catch (error) {
-      res.status(500).json({ message: "Error fetching membership", error });
+      res.status(500).json({ message: "Error al obtener la membresía", error });
     }
   },
 
@@ -70,22 +69,21 @@ const membershipsController = {
 
       const membership = await Membership.findByPk(id);
       if (!membership)
-        return res.status(404).json({ message: "Membership not found" });
+        return res.status(404).json({ message: "Membresía no encontrada" });
 
       if (type) {
         const existente = await buscarNombreRepetido(Membership, "type", type, id);
         if (existente) return responderTipoRepetido(res, existente);
       }
 
-      // Solo se actualiza lo que vino en el pedido
       const cambios = {};
       if (type !== undefined) cambios.type = String(type).trim();
       if (monthly_price !== undefined) cambios.monthly_price = monthly_price;
 
       await membership.update(cambios);
-      res.json({ message: "Membership updated", membership });
+      res.json({ message: "Membresía actualizada", membership });
     } catch (error) {
-      res.status(500).json({ message: "Error updating membership", error });
+      res.status(500).json({ message: "Error al actualizar la membresía", error });
     }
   },
 
@@ -94,12 +92,12 @@ const membershipsController = {
       const { id } = req.params;
       const membership = await Membership.findByPk(id);
       if (!membership)
-        return res.status(404).json({ message: "Membership not found" });
+        return res.status(404).json({ message: "Membresía no encontrada" });
 
       await membership.destroy();
-      res.json({ message: "Membership deleted" });
+      res.json({ message: "Membresía eliminada" });
     } catch (error) {
-      res.status(500).json({ message: "Error deleting membership", error });
+      res.status(500).json({ message: "Error al eliminar la membresía", error });
     }
   },
 
@@ -111,12 +109,12 @@ const membershipsController = {
       }
       const membership = await Membership.findByPk(req.params.id);
       if (!membership) {
-        return res.status(404).json({ message: "Membership not found" });
+        return res.status(404).json({ message: "Membresía no encontrada" });
       }
       await membership.update({ disabled });
-      res.json({ message: "Membership status updated", membership });
+      res.json({ message: "Estado de la membresía actualizado", membership });
     } catch (error) {
-      res.status(500).json({ message: "Error updating membership status", error });
+      res.status(500).json({ message: "Error al actualizar el estado de la membresía", error });
     }
   },
 };

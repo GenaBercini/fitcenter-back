@@ -1,28 +1,21 @@
 import nodemailer from "nodemailer";
 
-// Servicio de mails: Brevo si hay BREVO_API_KEY (producción, Render bloquea SMTP),
-// SMTP si hay SMTP_HOST, y si no hay nada: Ethereal en local o error en producción.
-
 const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
 
-// Render define RENDER=true y NODE_ENV=production en los servicios que corren ahí
 const enProduccion = () =>
   process.env.NODE_ENV === "production" || process.env.RENDER === "true";
 
-/** "brevo" | "smtp" | "prueba" | "ninguno" */
 export const servicioDeMail = () => {
   if (process.env.BREVO_API_KEY) return "brevo";
   if (process.env.SMTP_HOST) return "smtp";
   return enProduccion() ? "ninguno" : "prueba";
 };
 
-// Remitente. En Brevo tiene que ser un email verificado en tu cuenta de Brevo.
 const remitente = () =>
   servicioDeMail() === "brevo"
     ? process.env.MAIL_FROM || process.env.SMTP_USER
     : process.env.SMTP_USER || process.env.MAIL_FROM || "no-reply@fitcenter.com";
 
-// Para mostrar al arrancar el servidor qué servicio de mails se está usando
 export const describirServicioDeMail = () => {
   switch (servicioDeMail()) {
     case "brevo":
@@ -40,7 +33,6 @@ export const describirServicioDeMail = () => {
 
 let transporterPromise;
 
-// Arma la conexión con el servidor SMTP una sola vez
 const createTransporter = async () => {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
 
@@ -67,7 +59,7 @@ const createTransporter = async () => {
 export const getTransporter = () => {
   if (!transporterPromise) {
     transporterPromise = createTransporter().catch((err) => {
-      transporterPromise = undefined; // si falla, el próximo envío lo vuelve a intentar
+      transporterPromise = undefined;
       throw err;
     });
   }
@@ -78,7 +70,6 @@ export const isTestMailer = () => servicioDeMail() === "prueba";
 
 export const getPreviewUrl = (info) => nodemailer.getTestMessageUrl(info);
 
-// "mail@x.com" o { name, address } -> { email, name } (formato de Brevo)
 const aContactoBrevo = (destino) =>
   typeof destino === "string"
     ? { email: destino }
@@ -113,7 +104,6 @@ const enviarConBrevo = async ({ fromName, to, replyTo, subject, html }) => {
   return { messageId: data.messageId };
 };
 
-// Manda un mail con el servicio configurado
 export const enviarMail = async ({ fromName = "FitCenter", to, replyTo, subject, text, html }) => {
   const servicio = servicioDeMail();
 

@@ -3,11 +3,13 @@ import CartItem from "../../models/CartItem.js";
 import Product from "../../models/Product.js";
 import User from "../../models/User.js";
 import { calculateCartTotal } from "../../utils/calculateCartTotal.js";
+import { marcarCarritoPagado } from "../../utils/carrito.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import stripe from "../../../config/stripe.js";
 import { fn, col, literal } from "sequelize";
 import MembershipPayment from "../../models/MembershipPayment.js";
 import { esDuenioOAdmin } from "../../middlewares/auth.js";
+import sequelize from "../../../config/database.js";
 
 const cartController = {
   getAllCarts: async (req, res, next) => {
@@ -81,7 +83,7 @@ const cartController = {
       }
       res.status(201).json({
         success: true,
-        msg: "Cart retrieved or created",
+        msg: "Carrito obtenido",
         data: cart,
       });
     } catch (error) {
@@ -102,7 +104,6 @@ const cartController = {
           attributes: ["name", "price", "img"],
         },
         {
-          // Solo cuentan los carritos pagados (no los abiertos ni los pendientes)
           model: Cart,
           as: "cart",
           attributes: [],
@@ -127,14 +128,16 @@ const cartController = {
   addToCart: async (req, res, next) => {
     const { idCart } = req.params;
     const { productId } = req.body;
+    const cantidad = Number(req.body.quantity ?? 1);
 
     try {
-      const product = await Product.findByPk(productId);
+      if (!Number.isInteger(cantidad) || cantidad < 1) {
+        return next(new ErrorResponse("La cantidad tiene que ser un número entero mayor a 0", 400));
+      }
+      const [product, cart] = await Promise.all([Product.findByPk(productId), Cart.findByPk(idCart)]);
       if (!product) {
         return next(new ErrorResponse("Producto no encontrado", 404));
       }
-
-      const cart = await Cart.findByPk(idCart);
       if (!cart) {
         return next(new ErrorResponse("Carrito no encontrado", 404));
       }
@@ -153,9 +156,8 @@ const cartController = {
         where: { cartId: cart.id, productId },
       });
 
-      // No se puede agregar más de lo que hay en stock
       const cantidadEnCarrito = item ? item.quantity : 0;
-      if (cantidadEnCarrito + 1 > product.stock) {
+      if (cantidadEnCarrito + cantidad > product.stock) {
         return next(
           new ErrorResponse(
             product.stock > 0
@@ -167,15 +169,15 @@ const cartController = {
       }
 
       if (item) {
-        item.quantity += 1;
+        item.quantity += cantidad;
         item.subtotal = item.quantity * product.price;
         await item.save();
       } else {
         await CartItem.create({
           cartId: cart.id,
           productId,
-          quantity: 1,
-          subtotal: product.price,
+          quantity: cantidad,
+          subtotal: cantidad * product.price,
         });
       }
 
@@ -256,7 +258,7 @@ const cartController = {
       });
       res.status(201).json({
         success: true,
-        msg: "Cart updated with product",
+        msg: "Producto agregado al carrito",
         data: updated,
       });
     } catch (error) {
@@ -289,7 +291,6 @@ const cartController = {
       if (cart.items.length === 0)
         return next(new ErrorResponse("El carrito está vacío", 400));
 
-      // Revisar el stock antes de mandar a pagar (pudo cambiar desde que se agregó)
       const sinStock = cart.items.find(
         (item) => !item.product || item.product.disabled || item.quantity > item.product.stock,
       );
@@ -327,6 +328,58 @@ const cartController = {
         message: "Sesión de checkout creada",
         data: { url: session.url },
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  confirmCheckout: async (req, res, next) => {
+    try {
+      const { sessionId } = req.body;
+      if (!sessionId) return next(new ErrorResponse("Falta el id de la sesión de pago", 400));
+
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      const cartId = session.metadata?.cartId;
+      if (!cartId || session.metadata?.userId !== String(req.user.id)) {
+        return next(new ErrorResponse("Ese pago no es tuyo", 403));
+      }
+      if (session.payment_status !== "paid") {
+        return next(new ErrorResponse("El pago todavía no se acreditó", 409));
+      }
+
+      const cart = await marcarCarritoPagado(cartId, session.payment_intent);
+      res.json({ success: true, message: "Compra confirmada", data: cart });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  cancelCheckout: async (req, res, next) => {
+    try {
+      const userId = req.user.id;
+      const pendiente = await Cart.findOne({
+        where: { userId, status: "Pending" },
+        order: [["updatedAt", "DESC"]],
+      });
+      if (!pendiente) {
+        return res.json({ success: true, msg: "No había un pago pendiente" });
+      }
+
+      const abierto = await Cart.findOne({
+        where: { userId, status: "Open" },
+        include: { model: CartItem, as: "items" },
+      });
+      if (abierto && abierto.items.length > 0) {
+        return res.json({ success: true, msg: "Ya tenés otro carrito abierto" });
+      }
+
+      await sequelize.transaction(async (t) => {
+        if (abierto) await abierto.destroy({ transaction: t });
+        pendiente.status = "Open";
+        await pendiente.save({ transaction: t });
+      });
+
+      res.json({ success: true, msg: "El carrito volvió a quedar abierto", data: pendiente });
     } catch (error) {
       next(error);
     }

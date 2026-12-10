@@ -6,13 +6,11 @@ const LIMITES_EJERCICIO = {
   typeEx: { min: 2, max: 40 },
 };
 
-// Saca espacios al principio/final y deja un solo espacio entre palabras
 const limpiar = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
 
-const SOLO_LETRAS_TIPO = /^[\p{L} ,/-]+$/u; // letras, espacios, comas, guiones y barras
+const SOLO_LETRAS_TIPO = /^[\p{L} ,/-]+$/u;
 const TIENE_LETRA = /\p{L}/u;
 
-// Devuelve { campo: "mensaje" }; con parcial = true solo valida los campos que vinieron
 const validarEjercicio = ({ name, typeEx }, { parcial = false } = {}) => {
   const errores = {};
   const { name: limName, typeEx: limTipo } = LIMITES_EJERCICIO;
@@ -44,13 +42,16 @@ const responderErrores = (res, errores) =>
     errors: errores,
   });
 
-// El ejercicio se asocia a un usuario que exista y tenga rol "professor"
 const buscarProfesor = async (professorId) => {
   const id = Number(professorId);
   if (!Number.isInteger(id) || id <= 0) return null;
   const profesor = await User.findByPk(id);
-  return profesor && profesor.role === "professor" ? profesor : null;
+  return profesor && profesor.role === "professor" && !profesor.disabled && profesor.approved ? profesor : null;
 };
+
+const esAjeno = (req, professorId) =>
+  req.user?.role !== "admin" && String(professorId) !== String(req.user?.id);
+const NO_ES_TUYO = { success: false, msg: "Solo podés modificar tus propios ejercicios" };
 
 const exercisesControllers = {
   getAllExercises: async (req, res, next) => {
@@ -132,6 +133,9 @@ const exercisesControllers = {
       const errores = validarEjercicio({ name, typeEx });
       if (!professorId) errores.professorId = "Elegí el profesor al que pertenece el ejercicio";
       if (Object.keys(errores).length) return responderErrores(res, errores);
+      if (esAjeno(req, professorId)) {
+        return res.status(403).json({ success: false, msg: "Solo podés crear ejercicios a tu nombre" });
+      }
 
       const profesor = await buscarProfesor(professorId);
       if (!profesor) {
@@ -140,8 +144,6 @@ const exercisesControllers = {
         });
       }
 
-      // El ejercicio queda asociado al profesor (columna professorId).
-      // routineId se completa recién cuando el ejercicio se agrega a una rutina.
       const newExercise = await Exercise.create({
         name: limpiar(name),
         typeEx: limpiar(typeEx),
@@ -160,15 +162,13 @@ const exercisesControllers = {
   },
   deleteExercise: async (req, res) => {
     try {
-      const { id } = req.params;
-
-      const deleted = await Exercise.destroy({
-        where: { id },
-      });
-
-      if (!deleted) {
+      const exercise = await Exercise.findByPk(req.params.id);
+      if (!exercise) {
         return res.status(404).json({ msg: "Ejercicio no encontrado" });
       }
+      if (esAjeno(req, exercise.professorId)) return res.status(403).json(NO_ES_TUYO);
+
+      await exercise.destroy();
 
       return res.json({ msg: "Ejercicio eliminado correctamente" });
     } catch (err) {
@@ -178,7 +178,7 @@ const exercisesControllers = {
   updateExercise: async (req, res, next) => {
     try {
       const { id } = req.params;
-      const { name, typeEx } = req.body;
+      const { name, typeEx, professorId } = req.body;
 
       if (!id) {
         return res.status(400).json({
@@ -187,7 +187,7 @@ const exercisesControllers = {
         });
       }
 
-      if (!name && !typeEx) {
+      if (!name && !typeEx && !professorId) {
         return res.status(400).json({
           success: false,
           msg: "No hay información para actualizar",
@@ -201,14 +201,28 @@ const exercisesControllers = {
           msg: "Ejercicio no encontrado",
         });
       }
+      if (esAjeno(req, exercise.professorId)) return res.status(403).json(NO_ES_TUYO);
 
       const errores = validarEjercicio({ name, typeEx }, { parcial: true });
       if (Object.keys(errores).length) return responderErrores(res, errores);
 
-      // Solo se actualiza lo que vino en el pedido
       const cambios = {};
       if (name !== undefined) cambios.name = limpiar(name);
       if (typeEx !== undefined) cambios.typeEx = limpiar(typeEx);
+
+      // Cambiar el profesor del ejercicio solo lo puede hacer el admin
+      if (professorId && Number(professorId) !== exercise.professorId) {
+        if (req.user?.role !== "admin") {
+          return res.status(403).json({ success: false, msg: "Solo el admin puede cambiar el profesor" });
+        }
+        const profesor = await buscarProfesor(professorId);
+        if (!profesor) {
+          return responderErrores(res, {
+            professorId: "El profesor elegido no existe o no tiene rol de profesor",
+          });
+        }
+        cambios.professorId = profesor.id;
+      }
 
       await exercise.update(cambios);
 
@@ -227,12 +241,13 @@ const exercisesControllers = {
     try {
       const { disabled } = req.body;
       if (typeof disabled !== "boolean") {
-        return res.status(400).json({ message: "disabled debe ser booleano" });
+        return res.status(400).json({ message: "Falta el estado del ejercicio" });
       }
       const exercise = await Exercise.findByPk(req.params.id);
       if (!exercise) {
         return res.status(404).json({ message: "Ejercicio no encontrado" });
       }
+      if (esAjeno(req, exercise.professorId)) return res.status(403).json(NO_ES_TUYO);
       await exercise.update({ disabled });
       res.json({ success: true, data: exercise });
     } catch (error) {

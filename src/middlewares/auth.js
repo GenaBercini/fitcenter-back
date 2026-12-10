@@ -2,15 +2,34 @@ import { supabase } from "../../config/supabase.config.js";
 import User from "../models/User.js";
 import ErrorResponse from "../utils/errorConstructor.js";
 
-// El token llega en "Authorization: Bearer <token>" o en la cookie "sb-access-token"
-
 const leerToken = (req) => {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) return header.slice(7).trim();
   return req.cookies?.["sb-access-token"] || null;
 };
 
-// Exige sesión iniciada: valida el token con Supabase y deja el usuario en req.user
+export const MENSAJE_PENDIENTE =
+  "Tu cuenta está pendiente de aprobación. Un administrador tiene que habilitarla para que puedas entrar.";
+
+export const MENSAJE_RECHAZO = "Tu solicitud fue rechazada. Hablá con un administrador si creés que es un error.";
+
+export const MENSAJE_BAJA = "Tu cuenta está dada de baja. Hablá con un administrador para volver a habilitarla.";
+
+export const errorDeCuenta = (user) => {
+  if (user.disabled) return { mensaje: MENSAJE_BAJA, code: "account_disabled" };
+  if (user.rejected) return { mensaje: MENSAJE_RECHAZO, code: "account_rejected" };
+  if (!user.approved) return { mensaje: MENSAJE_PENDIENTE, code: "pending_approval" };
+  return null;
+};
+
+export const usuarioDelToken = async (req) => {
+  const token = leerToken(req);
+  if (!token) return null;
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data?.user) return null;
+  return User.findOne({ where: { uid: data.user.id } });
+};
+
 export const requireAuth = async (req, res, next) => {
   try {
     const token = leerToken(req);
@@ -23,6 +42,8 @@ export const requireAuth = async (req, res, next) => {
 
     const user = await User.findOne({ where: { uid: data.user.id } });
     if (!user) return next(new ErrorResponse("Usuario no encontrado", 401));
+    const bloqueo = errorDeCuenta(user);
+    if (bloqueo) return next(new ErrorResponse(bloqueo.mensaje, 403));
 
     req.user = user;
     next();
@@ -31,7 +52,6 @@ export const requireAuth = async (req, res, next) => {
   }
 };
 
-// Exige uno de los roles indicados (usar después de requireAuth)
 export const requireRole =
   (...roles) =>
   (req, res, next) => {
@@ -42,11 +62,9 @@ export const requireRole =
     next();
   };
 
-// true si el usuario logueado es admin o es el dueño del id indicado
 export const esDuenioOAdmin = (req, userId) =>
   req.user?.role === "admin" || String(req.user?.id) === String(userId);
 
-// Exige que el :param de la URL sea el id del usuario logueado (o que sea admin)
 export const requireSelfOrAdmin =
   (param = "userId") =>
   (req, res, next) => {
@@ -56,5 +74,4 @@ export const requireSelfOrAdmin =
     next();
   };
 
-// Atajos para las rutas
 export const soloAdmin = [requireAuth, requireRole("admin")];

@@ -20,8 +20,6 @@ import seedExercises from "./exercises.seed.js";
     await seedCategories();
     await seedProducts();
     await seedMemberships();
-    // Las actividades necesitan un instructor y las rutinas un profesor,
-    // así que van después de los usuarios. Los ejercicios, después de las rutinas.
     await seedActivities();
     await seedRoutines();
     await seedExercises();

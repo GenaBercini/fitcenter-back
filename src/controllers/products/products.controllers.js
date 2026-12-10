@@ -1,20 +1,8 @@
 import Product from "../../models/Product.js";
 import Category from "../../models/Category.js";
-import fs from "fs";
-import path from "path";
 import { Op } from "sequelize";
 import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
-
-// Multer guarda la imagen en uploads/ antes de que corra el controlador
-// Si el producto no se llega a crear, hay que borrarla para no dejar archivos sueltos
-const removeUploadedFile = async (file) => {
-    if (!file) return;
-    try {
-        await fs.promises.unlink(file.path);
-    } catch (err) {
-        console.error("No se pudo borrar la imagen subida:", err.message);
-    }
-};
+import { subirImagen, borrarImagen } from "../../utils/imagenes.js";
 
 const responderNombreRepetido = (res, existente) =>
     res.status(409).json({
@@ -92,10 +80,9 @@ const productsController = {
         try {
             const { id } = req.params;
             const { name, price, description, stock, active, categoryId, lastImg } = req.body;
-            const filename = req.file ? req.file.filename : lastImg;
+            const imagen = req.file || lastImg;
 
             if (!id) {
-                await removeUploadedFile(req.file);
                 return res.status(400).json({
                     success: false,
                     msg: "Falta el ID del producto"
@@ -104,15 +91,13 @@ const productsController = {
 
             const product = await Product.findByPk(id);
             if (!product) {
-                await removeUploadedFile(req.file);
                 return res.status(404).json({
                     success: false,
                     msg: "Producto no encontrado"
                 });
             }
 
-            if (!name && !price && !description && !stock && !active && !filename && !categoryId) {
-                await removeUploadedFile(req.file);
+            if (!name && !price && !description && !stock && !active && !imagen && !categoryId) {
                 return res.status(400).json({
                     success: false,
                     msg: "No hay información para actualizar"
@@ -122,7 +107,6 @@ const productsController = {
             if (name) {
                 const existente = await buscarNombreRepetido(Product, "name", name, id);
                 if (existente) {
-                    await removeUploadedFile(req.file);
                     return responderNombreRepetido(res, existente);
                 }
             }
@@ -130,16 +114,16 @@ const productsController = {
             const categoryFounded = await Category.findByPk(categoryId);
 
             if (!categoryFounded) {
-                await removeUploadedFile(req.file);
                 return res.status(404).json({
                     success: false,
                     msg: "Categoría no encontrada"
                 });
             }
 
+            const img = req.file ? await subirImagen(req.file, "productos") : lastImg;
             await product.update({
                 name: typeof name === "string" ? name.trim() : name,
-                img: filename,
+                img,
                 price,
                 description,
                 stock,
@@ -147,19 +131,7 @@ const productsController = {
                 categoryId,
             });
 
-            // La imagen anterior se borra recién cuando el producto ya se guardó
-            if (filename != null && lastImg && lastImg != filename) {
-                const filePath = path.join("uploads", lastImg);
-
-                fs.access(filePath, fs.constants.F_OK, (err) => {
-                    if (!err) {
-                        fs.unlink(filePath, (err) => {
-                            if (err) console.error("Error al borrar imagen antigua:", err);
-                            else console.log("Imagen anterior eliminada:", lastImg);
-                        });
-                    }
-                });
-            }
+            if (req.file && lastImg) await borrarImagen(lastImg);
 
             res.status(200).json({
                 success: true,
@@ -167,7 +139,6 @@ const productsController = {
                 data: product
             });
         } catch (error) {
-            await removeUploadedFile(req.file);
             console.error(error.message);
             next(error);
         }
@@ -175,8 +146,6 @@ const productsController = {
     createProduct: async (req, res, next) => {
         try {
             
-            console.log("req.body", req.body);
-            console.log("req.files", req.file);
 
             const { name, price, description, stock, active, categoryId } = req.body;
 
@@ -186,10 +155,8 @@ const productsController = {
                     msg: "La imagen es obligatoria"
                 });
             }
-            const { filename } = req.file;
 
             if (!name || !price || !stock || !active || !categoryId || !description) {
-                await removeUploadedFile(req.file);
                 return res.status(400).json({
                     success: false,
                     msg: "Faltan campos obligatorios"
@@ -198,23 +165,22 @@ const productsController = {
 
             const existente = await buscarNombreRepetido(Product, "name", name);
             if (existente) {
-                await removeUploadedFile(req.file);
                 return responderNombreRepetido(res, existente);
             }
 
             const categoryFounded = await Category.findByPk(categoryId);
 
             if (!categoryFounded) {
-                await removeUploadedFile(req.file);
                 return res.status(404).json({
                     success: false,
                     msg: "Categoría no encontrada"
                 });
             }
 
+            const img = await subirImagen(req.file, "productos");
             const newProduct = await Product.create({
                 name: name.trim(),
-                img: filename,
+                img,
                 price,
                 description,
                 stock,
@@ -228,7 +194,6 @@ const productsController = {
                 data: newProduct
             });
         } catch (error) {
-            await removeUploadedFile(req.file);
             console.error(error.message);
             next(error);
         }

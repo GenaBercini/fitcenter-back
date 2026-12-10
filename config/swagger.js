@@ -9,7 +9,6 @@ const doc = {
   },
   host: process.env.HOST || "localhost:3000",
   schemes: [process.env.SCHEME || "http"],
-  // Botón Authorize: pegar "Bearer <token>" o hacer POST /users/login en Swagger
   securityDefinitions: {
     BearerAuth: {
       type: "apiKey",
