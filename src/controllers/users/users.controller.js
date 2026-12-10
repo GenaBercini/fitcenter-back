@@ -9,12 +9,12 @@ import {
 import stripe from "../../../config/stripe.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
-import { usuarioDelToken, MENSAJE_PENDIENTE } from "../../middlewares/auth.js";
+import { usuarioDelToken, MENSAJE_PENDIENTE, MENSAJE_BAJA, errorDeCuenta, esDuenioOAdmin } from "../../middlewares/auth.js";
 import Activity from "../../models/Activity.js";
 import Schedule from "../../models/Schedule.js";
 import Inscription from "../../models/Inscription.js";
 import sequelize from "../../../config/database.js";
-import { fecha, membresiaVigente } from "../../utils/membresia.js";
+import { activarMembresia, fecha, lineaMembresia, membresiaVigente } from "../../utils/membresia.js";
 
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
@@ -43,8 +43,8 @@ const validarRegistro = (d) => {
     errores.password = "La contraseña debe tener 6 caracteres, 2 mayúsculas y un número";
   if (!REGLAS.nombre.test(d.first_name)) errores.first_name = "El nombre solo puede tener letras (2 a 50)";
   if (!REGLAS.nombre.test(d.last_name)) errores.last_name = "El apellido solo puede tener letras (2 a 50)";
-  if (!REGLAS.telefono.test(d.phone)) errores.phone = "El celular solo puede tener números (7 a 15)";
-  if (d.address.length < 5 || d.address.length > 120)
+  if (d.phone && !REGLAS.telefono.test(d.phone)) errores.phone = "El celular solo puede tener números (7 a 15)";
+  if (d.address && (d.address.length < 5 || d.address.length > 120))
     errores.address = "La dirección debe tener entre 5 y 120 caracteres";
   if (!ROLES_REGISTRO.includes(d.role)) errores.role = "Elegí si te registrás como cliente, profesor o instructor";
   if ((d.role === "professor" || d.role === "instructor") && !REGLAS.matricula.test(d.registration_number))
@@ -168,8 +168,8 @@ const userController = {
       nuevoUsuario = await User.create({
         first_name: datos.first_name,
         last_name: datos.last_name,
-        address: datos.address,
-        phone: datos.phone,
+        address: datos.address || null,
+        phone: datos.phone || null,
         email: datos.email,
         uid,
         role: datos.role,
@@ -400,6 +400,27 @@ const userController = {
       next(error);
     }
   },
+  statusUser: async (req, res, next) => {
+    try {
+      const { disabled } = req.body || {};
+      if (typeof disabled !== "boolean") return next(new ErrorResponse("Falta el estado de la cuenta", 400));
+      const user = await User.findByPk(req.params.id);
+      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+      if (!["professor", "instructor"].includes(user.role)) {
+        return next(new ErrorResponse("Solo se pueden dar de baja profesores e instructores", 400));
+      }
+
+      await user.update({ disabled });
+      res.json({
+        success: true,
+        message: disabled ? "Cuenta dada de baja" : "Cuenta habilitada de nuevo",
+        data: user,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   approveUser: async (req, res, next) => {
     try {
       const user = await User.findByPk(req.params.id);
@@ -480,9 +501,10 @@ const userController = {
 
       const userDB = await User.findOne({ where: { uid: data.user.id } });
       if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
-      if (!userDB.approved) {
-        const err = new ErrorResponse(MENSAJE_PENDIENTE, 403);
-        err.code = "pending_approval";
+      const bloqueo = errorDeCuenta(userDB);
+      if (bloqueo) {
+        const err = new ErrorResponse(bloqueo.mensaje, 403);
+        err.code = bloqueo.code;
         return next(err);
       }
 
@@ -516,7 +538,7 @@ const userController = {
 
       const userDB = await User.findOne({ where: { uid: data.user.id } });
       if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
-      if (!userDB.approved) return next(new ErrorResponse(MENSAJE_PENDIENTE, 403));
+      if (errorDeCuenta(userDB)) return next(new ErrorResponse(errorDeCuenta(userDB).mensaje, 403));
       res.json({
         success: true,
         message: "Sesion encontrada",
@@ -587,6 +609,11 @@ const userController = {
         nuevo = true;
       }
 
+      if (userDB.disabled) {
+        const err = new ErrorResponse(MENSAJE_BAJA, 403);
+        err.code = "account_disabled";
+        return next(err);
+      }
       if (!userDB.approved) {
         const err = new ErrorResponse(
           "¡Listo, confirmaste tu email! " + MENSAJE_PENDIENTE,
@@ -637,6 +664,30 @@ const userController = {
     }
   },
 
+  confirmMembership: async (req, res, next) => {
+    try {
+      const { sessionId } = req.body || {};
+      if (!sessionId) return next(new ErrorResponse("Falta el id del pago", 400));
+
+      const session = await stripe.checkout.sessions.retrieve(sessionId, {
+        expand: ["subscription.latest_invoice"],
+      });
+      const metadata = session.metadata || {};
+      if (metadata.membershipPayment !== "true" || !esDuenioOAdmin(req, metadata.userId)) {
+        return next(new ErrorResponse("Ese pago no es tuyo", 403));
+      }
+      const invoice = session.subscription?.latest_invoice;
+      if (session.payment_status !== "paid" || !invoice?.id) {
+        return next(new ErrorResponse("El pago todavía no se acreditó", 409));
+      }
+
+      const user = await activarMembresia({ userId: metadata.userId, membershipType: metadata.membershipType, invoice });
+      res.json({ success: true, message: "Membresía activada", data: user });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   createCheckoutMembership: async (req, res, next) => {
     const { userId } = req.params;
     const { membershipType } = req.body;
@@ -669,11 +720,8 @@ const userController = {
         );
       }
 
-      const priceId =
-        membershipType === "Basic"
-          ? process.env.PRICE_BASIC
-          : process.env.PRICE_PREMIUM;
-      if (!priceId) {
+      const linea = lineaMembresia(membershipType);
+      if (!linea) {
         return next(
           new ErrorResponse(
             `No se encontró PRICE para ${membershipType}. Revise las variables de entorno PRICE_BASIC / PRICE_PREMIUM`,
@@ -682,44 +730,10 @@ const userController = {
         );
       }
 
-      let priceObj;
-      try {
-        priceObj = await stripe.prices.retrieve(priceId);
-      } catch (err) {
-        return next(
-          new ErrorResponse(
-            `Error al validar el Price en Stripe: ${err.message}`,
-            400,
-          ),
-        );
-      }
-
-      if (!priceObj) {
-        return next(
-          new ErrorResponse(
-            "Price no encontrado en Stripe. Verifique el ID de precio.",
-            400,
-          ),
-        );
-      }
-
-      if (!priceObj.recurring) {
-        return next(
-          new ErrorResponse(
-            "El Price configurado no es recurrente. Para suscripciones el Price en Stripe debe tener un campo `recurring` (usar un Price de tipo suscripción).",
-            400,
-          ),
-        );
-      }
       const session = await stripe.checkout.sessions.create({
         mode: "subscription",
         payment_method_collection: "always",
-        line_items: [
-          {
-            price: priceId,
-            quantity: 1,
-          },
-        ],
+        line_items: [linea],
         metadata: {
           userId,
           membershipPayment: "true",

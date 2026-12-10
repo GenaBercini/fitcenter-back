@@ -161,7 +161,7 @@ const routinesController = {
           return res.status(403).json({ success: false, msg: "Solo el admin puede cambiar el profesor" });
         }
         const profesor = await User.findByPk(professorId);
-        if (!profesor || profesor.role !== "professor") {
+        if (!profesor || profesor.role !== "professor" || profesor.disabled) {
           return res.status(400).json({
             success: false,
             msg: "El profesor elegido no existe o no tiene rol de profesor",

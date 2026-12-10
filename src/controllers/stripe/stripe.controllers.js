@@ -5,7 +5,7 @@ import Product from "../../models/Product.js";
 import sequelize from "../../../config/database.js";
 import User from "../../models/User.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
-import MembershipPayment from "../../models/MembershipPayment.js";
+import { activarMembresia } from "../../utils/membresia.js";
 
 const stripeController = {
   stripeWebhook: async (req, res, next) => {
@@ -54,40 +54,8 @@ const stripeController = {
       const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
       const metadata = subscription.metadata || {};
 
-      console.log("METADATA DE SUBSCRIPCIÓN:", metadata);
-
       if (metadata.membershipPayment === "true" && metadata.userId) {
-        const user = await User.findByPk(metadata.userId);
-
-        if (user) {
-          const startDate = new Date();
-          const endDate = new Date();
-          endDate.setDate(startDate.getDate() + 30);
-
-          user.membershipType = metadata.membershipType;
-          user.membershipStartDate = startDate;
-          user.membershipEndDate = endDate;
-
-          await user.save();
-
-          await MembershipPayment.findOrCreate({
-            where: { stripeInvoiceId: invoice.id },
-            defaults: {
-              userId: Number(metadata.userId),
-              membershipType: metadata.membershipType,
-              amount: invoice.amount_paid || 0,
-              currency: invoice.currency || "ars",
-              status: "Paid",
-              paymentDate: new Date(invoice.status_transitions?.paid_at
-                ? invoice.status_transitions.paid_at * 1000
-                : Date.now()),
-              paymentIntentId:
-                typeof invoice.payment_intent === "string"
-                  ? invoice.payment_intent
-                  : invoice.payment_intent?.id || null,
-            },
-          });
-        }
+        await activarMembresia({ userId: metadata.userId, membershipType: metadata.membershipType, invoice });
       }
     }
 

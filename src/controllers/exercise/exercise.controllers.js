@@ -46,7 +46,7 @@ const buscarProfesor = async (professorId) => {
   const id = Number(professorId);
   if (!Number.isInteger(id) || id <= 0) return null;
   const profesor = await User.findByPk(id);
-  return profesor && profesor.role === "professor" ? profesor : null;
+  return profesor && profesor.role === "professor" && !profesor.disabled ? profesor : null;
 };
 
 const esAjeno = (req, professorId) =>
