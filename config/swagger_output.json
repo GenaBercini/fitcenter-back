@@ -411,9 +411,6 @@
                 "role": {
                   "example": "any"
                 },
-                "registration_number": {
-                  "example": "any"
-                },
                 "image": {
                   "example": "any"
                 }
@@ -729,6 +726,24 @@
       }
     },
     "/users/{id}/membership/cancel": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/users/{id}/membership/resume": {
       "post": {
         "description": "",
         "parameters": [
@@ -1970,6 +1985,9 @@
             "schema": {
               "type": "object",
               "properties": {
+                "quantity": {
+                  "example": "any"
+                },
                 "productId": {
                   "example": "any"
                 }
@@ -2020,6 +2038,30 @@
     "/cart/checkout/cancel": {
       "post": {
         "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/cart/checkout/confirm": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
