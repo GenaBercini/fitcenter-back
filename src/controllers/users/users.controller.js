@@ -109,23 +109,40 @@ const separarNombre = (completo = "") => {
 };
 
 // Dar de baja no corta el mes ya pagado: frena la renovación y el plan sigue hasta que vence
+const suscripcionesActivas = async (user) => {
+  const subs = [];
+  for await (const sub of stripe.subscriptions.list({ status: "active", limit: 100 })) {
+    if (sub.metadata?.userId === String(user.id)) subs.push(sub);
+  }
+  return subs;
+};
+
+const frenarRenovacion = async (user, cancelar) => {
+  try {
+    for (const sub of await suscripcionesActivas(user)) {
+      await stripe.subscriptions.update(sub.id, { cancel_at_period_end: cancelar });
+    }
+  } catch (err) {
+    console.error("No se pudieron revisar las suscripciones de Stripe:", err.message);
+  }
+  await user.update({ membershipCancelled: cancelar });
+};
+
 const cambiarRenovacion = async (req, res, next, cancelar) => {
   try {
     const user = await User.findByPk(req.params.id);
     if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
     if (!membresiaVigente(user)) return next(new ErrorResponse("No tiene una membresía activa", 400));
-
-    try {
-      for await (const sub of stripe.subscriptions.list({ status: "active", limit: 100 })) {
-        if (sub.metadata?.userId === String(user.id)) {
-          await stripe.subscriptions.update(sub.id, { cancel_at_period_end: cancelar });
-        }
-      }
-    } catch (err) {
-      console.error("No se pudieron revisar las suscripciones de Stripe:", err.message);
+    if (!cancelar && !(await suscripcionesActivas(user)).length) {
+      return next(
+        new ErrorResponse(
+          `La suscripción ya terminó en Stripe y no se puede reactivar. El plan sigue hasta el ${fecha(user.membershipEndDate)} y después se puede pagar de nuevo.`,
+          409,
+        ),
+      );
     }
 
-    await user.update({ membershipCancelled: cancelar });
+    await frenarRenovacion(user, cancelar);
     res.json({
       success: true,
       message: cancelar
@@ -441,6 +458,9 @@ const userController = {
       }
 
       await user.update({ disabled });
+      if (disabled && user.role === "client" && membresiaVigente(user) && !user.membershipCancelled) {
+        await frenarRenovacion(user, true);
+      }
       res.json({
         success: true,
         message: disabled ? "Cuenta dada de baja" : "Cuenta habilitada de nuevo",
