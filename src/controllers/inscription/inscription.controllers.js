@@ -7,6 +7,17 @@ import Exercise from "../../models/Exercise.js";
 import sequelize from "../../../config/database.js";
 import { esDuenioOAdmin } from "../../middlewares/auth.js";
 
+// Qué membresía hace falta para cada tipo de inscripción (las clases grupales son del plan Premium)
+const MEMBRESIA_NECESARIA = {
+  activity: ["Premium"],
+  schedule: ["Basic", "Premium"],
+  routine: ["Basic", "Premium"],
+};
+
+const tieneMembresia = (user, tipos) =>
+  tipos.includes(user.membershipType) &&
+  (!user.membershipEndDate || new Date(user.membershipEndDate) > new Date());
+
 const inscriptionController = {
   createInscription: async (req, res) => {
     try {
@@ -36,6 +47,18 @@ const inscriptionController = {
         return res.status(403).json({
           success: false,
           message: "Tu cuenta está suspendida. Hablá con el gimnasio.",
+        });
+      }
+
+      // Los clientes necesitan la membresía paga y vigente
+      const necesarias = MEMBRESIA_NECESARIA[type];
+      if (user.role === "client" && necesarias && !tieneMembresia(user, necesarias)) {
+        return res.status(403).json({
+          success: false,
+          message:
+            type === "activity"
+              ? "Para anotarte a las clases necesitás la membresía Premium al día."
+              : "Para anotarte necesitás una membresía paga (Basic o Premium) al día.",
         });
       }
 

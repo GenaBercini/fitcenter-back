@@ -22,6 +22,10 @@ const seedUsers = async () => {
       first_name: "María",
       last_name: "Cliente",
       role: "client",
+      // Con membresía paga para poder probar las inscripciones a clases
+      membershipType: "Premium",
+      membershipStartDate: new Date(),
+      membershipEndDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       address: "Avenida Libertad 222",
       phone: "555-2222",
     },
