@@ -1,4 +1,3 @@
-import e from "express";
 import Exercise from "../../models/Exercise.js";
 import Routine from "../../models/Routine.js";
 import User from "../../models/User.js";
@@ -123,7 +122,7 @@ const routinesController = {
   updateRoutine: async (req, res, next) => {
     try {
       const { id } = req.params;
-      const { typeRoutine, descRoutine, exercises } = req.body;
+      const { typeRoutine, descRoutine, exercises, professorId } = req.body;
 
       const routine = await Routine.findByPk(id);
 
@@ -134,15 +133,44 @@ const routinesController = {
         });
       }
 
-      await routine.update({
-        typeRoutine,
-        descRoutine,
-      });
+      const cambios = {};
+      if (typeRoutine !== undefined) {
+        if (!String(typeRoutine).trim()) {
+          return res.status(400).json({ success: false, msg: "El tipo de rutina es obligatorio" });
+        }
+        cambios.typeRoutine = String(typeRoutine).trim();
+      }
+      if (descRoutine !== undefined) {
+        if (!String(descRoutine).trim()) {
+          return res.status(400).json({ success: false, msg: "La descripción es obligatoria" });
+        }
+        cambios.descRoutine = String(descRoutine).trim();
+      }
 
-      await Exercise.update({ routineId: null }, { where: { routineId: id } });
+      // Cambiar el profesor de la rutina solo lo puede hacer el admin
+      if (professorId && Number(professorId) !== routine.professorId) {
+        if (req.user?.role !== "admin") {
+          return res.status(403).json({ success: false, msg: "Solo el admin puede cambiar el profesor" });
+        }
+        const profesor = await User.findByPk(professorId);
+        if (!profesor || profesor.role !== "professor") {
+          return res.status(400).json({
+            success: false,
+            msg: "El profesor elegido no existe o no tiene rol de profesor",
+            errors: { professorId: "El profesor elegido no existe o no tiene rol de profesor" },
+          });
+        }
+        cambios.professorId = profesor.id;
+      }
 
-      if (Array.isArray(exercises) && exercises.length > 0) {
-        await Exercise.update({ routineId: id }, { where: { id: exercises } });
+      await routine.update(cambios);
+
+      // Los ejercicios solo se reasignan si vino la lista (si no, quedan los que tenía)
+      if (Array.isArray(exercises)) {
+        await Exercise.update({ routineId: null }, { where: { routineId: id } });
+        if (exercises.length > 0) {
+          await Exercise.update({ routineId: id }, { where: { id: exercises } });
+        }
       }
       const updatedRoutine = await Routine.findByPk(id, {
         include: [
@@ -154,7 +182,7 @@ const routinesController = {
           {
             model: User,
             as: "professor",
-            attributes: ["first_name", "last_name"],
+            attributes: ["id", "first_name", "last_name"],
           },
         ],
       });

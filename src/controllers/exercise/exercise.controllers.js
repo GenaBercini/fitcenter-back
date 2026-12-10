@@ -178,7 +178,7 @@ const exercisesControllers = {
   updateExercise: async (req, res, next) => {
     try {
       const { id } = req.params;
-      const { name, typeEx } = req.body;
+      const { name, typeEx, professorId } = req.body;
 
       if (!id) {
         return res.status(400).json({
@@ -187,7 +187,7 @@ const exercisesControllers = {
         });
       }
 
-      if (!name && !typeEx) {
+      if (!name && !typeEx && !professorId) {
         return res.status(400).json({
           success: false,
           msg: "No hay información para actualizar",
@@ -209,6 +209,20 @@ const exercisesControllers = {
       const cambios = {};
       if (name !== undefined) cambios.name = limpiar(name);
       if (typeEx !== undefined) cambios.typeEx = limpiar(typeEx);
+
+      // Cambiar el profesor del ejercicio solo lo puede hacer el admin
+      if (professorId && Number(professorId) !== exercise.professorId) {
+        if (req.user?.role !== "admin") {
+          return res.status(403).json({ success: false, msg: "Solo el admin puede cambiar el profesor" });
+        }
+        const profesor = await buscarProfesor(professorId);
+        if (!profesor) {
+          return responderErrores(res, {
+            professorId: "El profesor elegido no existe o no tiene rol de profesor",
+          });
+        }
+        cambios.professorId = profesor.id;
+      }
 
       await exercise.update(cambios);
 
