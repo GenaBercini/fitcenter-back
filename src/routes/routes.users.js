@@ -11,6 +11,7 @@ router.post("/login", usersController.loginUser);
 router.post("/logout", usersController.logoutUser);
 router.get("/session", usersController.sessionUser);
 router.get("/auth/google",  usersController.googleLogin);
+router.get("/membership/prices", usersController.membershipPrices);
 router.post("/membership/confirm", requireAuth, usersController.confirmMembership);
 router.put("/payMembership/:userId", requireAuth, requireSelfOrAdmin(), usersController.createCheckoutMembership);
 router.post("/auth/google/save", usersController.googleSave);

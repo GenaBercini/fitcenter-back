@@ -14,7 +14,7 @@ import Activity from "../../models/Activity.js";
 import Schedule from "../../models/Schedule.js";
 import Inscription from "../../models/Inscription.js";
 import sequelize from "../../../config/database.js";
-import { activarMembresia, fecha, lineaMembresia, membresiaVigente } from "../../utils/membresia.js";
+import { activarMembresia, fecha, lineaMembresia, membresiaVigente, montoMembresia } from "../../utils/membresia.js";
 
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
@@ -659,6 +659,15 @@ const userController = {
 
       await user.update({ membershipType: "Guest", membershipStartDate: null, membershipEndDate: null });
       res.json({ success: true, message: "Diste de baja tu membresía", data: user });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  membershipPrices: async (req, res, next) => {
+    try {
+      const [Basic, Premium] = await Promise.all([montoMembresia("Basic"), montoMembresia("Premium")]);
+      res.json({ success: true, data: { Basic, Premium } });
     } catch (error) {
       next(error);
     }

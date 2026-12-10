@@ -1,6 +1,7 @@
 import User from "../models/User.js";
 import MembershipPayment from "../models/MembershipPayment.js";
 import sequelize from "../../config/database.js";
+import stripe from "../../config/stripe.js";
 
 export const membresiaVigente = (user, ahora = new Date()) =>
   ["Basic", "Premium"].includes(user.membershipType) &&
@@ -24,6 +25,14 @@ export const lineaMembresia = (membershipType) => {
     },
     quantity: 1,
   };
+};
+
+export const montoMembresia = async (membershipType) => {
+  const linea = lineaMembresia(membershipType);
+  if (!linea) return null;
+  if (linea.price_data) return linea.price_data.unit_amount / 100;
+  const precio = await stripe.prices.retrieve(linea.price);
+  return precio.unit_amount / 100;
 };
 
 // La usan el webhook y la pantalla de pago exitoso: la factura se registra una sola vez
