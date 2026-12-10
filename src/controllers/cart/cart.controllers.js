@@ -127,14 +127,16 @@ const cartController = {
   addToCart: async (req, res, next) => {
     const { idCart } = req.params;
     const { productId } = req.body;
+    const cantidad = Number(req.body.quantity ?? 1);
 
     try {
-      const product = await Product.findByPk(productId);
+      if (!Number.isInteger(cantidad) || cantidad < 1) {
+        return next(new ErrorResponse("La cantidad tiene que ser un número entero mayor a 0", 400));
+      }
+      const [product, cart] = await Promise.all([Product.findByPk(productId), Cart.findByPk(idCart)]);
       if (!product) {
         return next(new ErrorResponse("Producto no encontrado", 404));
       }
-
-      const cart = await Cart.findByPk(idCart);
       if (!cart) {
         return next(new ErrorResponse("Carrito no encontrado", 404));
       }
@@ -154,7 +156,7 @@ const cartController = {
       });
 
       const cantidadEnCarrito = item ? item.quantity : 0;
-      if (cantidadEnCarrito + 1 > product.stock) {
+      if (cantidadEnCarrito + cantidad > product.stock) {
         return next(
           new ErrorResponse(
             product.stock > 0
@@ -166,15 +168,15 @@ const cartController = {
       }
 
       if (item) {
-        item.quantity += 1;
+        item.quantity += cantidad;
         item.subtotal = item.quantity * product.price;
         await item.save();
       } else {
         await CartItem.create({
           cartId: cart.id,
           productId,
-          quantity: 1,
-          subtotal: product.price,
+          quantity: cantidad,
+          subtotal: cantidad * product.price,
         });
       }
 
