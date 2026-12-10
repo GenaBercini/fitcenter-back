@@ -6,6 +6,7 @@ import sequelize from "../../../config/database.js";
 import User from "../../models/User.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import MembershipPayment from "../../models/MembershipPayment.js";
+import { periodoPagado } from "../../utils/membresia.js";
 
 const stripeController = {
   stripeWebhook: async (req, res, next) => {
@@ -46,15 +47,39 @@ const stripeController = {
           }
         });
       }
+
+      if (session.mode === "payment" && metadata.membershipPayment === "true" && metadata.userId) {
+        await sequelize.transaction(async (t) => {
+          const [, nuevo] = await MembershipPayment.findOrCreate({
+            where: { stripeInvoiceId: session.id },
+            defaults: {
+              userId: Number(metadata.userId),
+              membershipType: metadata.membershipType,
+              amount: session.amount_total || 0,
+              currency: session.currency || "usd",
+              status: "Paid",
+              paymentDate: new Date(),
+              paymentIntentId: typeof paymentIntent === "string" ? paymentIntent : paymentIntent?.id || null,
+            },
+            transaction: t,
+          });
+          if (!nuevo) return;
+
+          const user = await User.findByPk(metadata.userId, { transaction: t, lock: t.LOCK.UPDATE });
+          if (!user) return;
+          await user.update(
+            { membershipType: metadata.membershipType, ...periodoPagado(user, metadata.membershipType) },
+            { transaction: t },
+          );
+        });
+      }
     }
 
-    if (event.type === "invoice.payment_succeeded") {
+    if (event.type === "invoice.payment_succeeded" && event.data.object.subscription) {
       const invoice = event.data.object;
 
       const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
       const metadata = subscription.metadata || {};
-
-      console.log("METADATA DE SUBSCRIPCIÓN:", metadata);
 
       if (metadata.membershipPayment === "true" && metadata.userId) {
         const user = await User.findByPk(metadata.userId);
@@ -93,7 +118,7 @@ const stripeController = {
 
     res.json({
       success: true,
-      message: "Webhook received"
+      message: "Webhook recibido"
     });
   },
 };

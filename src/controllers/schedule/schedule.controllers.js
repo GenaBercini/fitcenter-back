@@ -43,7 +43,7 @@ const scheduleController = {
       );
       res.send(schedules);
     } catch (err) {
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 
@@ -55,10 +55,10 @@ const scheduleController = {
           ...(req.query.includeInactive === "true" ? {} : { disabled: false }),
         },
       });
-      if (!schedule) return res.status(404).send("Schedule not found");
+      if (!schedule) return res.status(404).send("Turno no encontrado");
       res.send(schedule);
     } catch (err) {
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 
@@ -79,14 +79,14 @@ const scheduleController = {
       });
       res.status(201).send(newSchedule);
     } catch (err) {
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 
   updateSchedule: async (req, res) => {
     try {
       const schedule = await Schedule.findByPk(req.params.id);
-      if (!schedule) return res.status(404).send("Schedule not found");
+      if (!schedule) return res.status(404).send("Turno no encontrado");
 
       const { day, startTime, endTime, capacity } = req.body;
       const overlapError = await assertNoScheduleOverlap({
@@ -99,7 +99,7 @@ const scheduleController = {
       await schedule.update({ day, startTime, endTime, capacity });
       res.send(schedule);
     } catch (err) {
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 
@@ -109,7 +109,7 @@ const scheduleController = {
       return res.status(400).json({ message: "disabled debe ser booleano" });
     }
     const schedule = await Schedule.findByPk(req.params.id);
-    if (!schedule) return res.status(404).json({ message: "Schedule not found" });
+    if (!schedule) return res.status(404).json({ message: "Turno no encontrado" });
     await schedule.update({ disabled });
     res.json(schedule);
   },
@@ -117,12 +117,12 @@ const scheduleController = {
   deleteSchedule: async (req, res) => {
     try {
       const schedule = await Schedule.findByPk(req.params.id);
-      if (!schedule) return res.status(404).send("Schedule not found");
+      if (!schedule) return res.status(404).send("Turno no encontrado");
 
       await schedule.destroy();
-      res.send({ message: "Schedule deleted", id: req.params.id });
+      res.send({ message: "Turno eliminado", id: req.params.id });
     } catch (err) {
-      res.status(500).send("Database error");
+      res.status(500).send("Error en la base de datos");
     }
   },
 };

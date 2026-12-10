@@ -82,7 +82,7 @@ const cartController = {
       }
       res.status(201).json({
         success: true,
-        msg: "Cart retrieved or created",
+        msg: "Carrito obtenido",
         data: cart,
       });
     } catch (error) {
@@ -255,7 +255,7 @@ const cartController = {
       });
       res.status(201).json({
         success: true,
-        msg: "Cart updated with product",
+        msg: "Producto agregado al carrito",
         data: updated,
       });
     } catch (error) {

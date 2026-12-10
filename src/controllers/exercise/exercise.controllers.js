@@ -49,6 +49,10 @@ const buscarProfesor = async (professorId) => {
   return profesor && profesor.role === "professor" ? profesor : null;
 };
 
+const esAjeno = (req, professorId) =>
+  req.user?.role !== "admin" && String(professorId) !== String(req.user?.id);
+const NO_ES_TUYO = { success: false, msg: "Solo podés modificar tus propios ejercicios" };
+
 const exercisesControllers = {
   getAllExercises: async (req, res, next) => {
     try {
@@ -129,6 +133,9 @@ const exercisesControllers = {
       const errores = validarEjercicio({ name, typeEx });
       if (!professorId) errores.professorId = "Elegí el profesor al que pertenece el ejercicio";
       if (Object.keys(errores).length) return responderErrores(res, errores);
+      if (esAjeno(req, professorId)) {
+        return res.status(403).json({ success: false, msg: "Solo podés crear ejercicios a tu nombre" });
+      }
 
       const profesor = await buscarProfesor(professorId);
       if (!profesor) {
@@ -155,15 +162,13 @@ const exercisesControllers = {
   },
   deleteExercise: async (req, res) => {
     try {
-      const { id } = req.params;
-
-      const deleted = await Exercise.destroy({
-        where: { id },
-      });
-
-      if (!deleted) {
+      const exercise = await Exercise.findByPk(req.params.id);
+      if (!exercise) {
         return res.status(404).json({ msg: "Ejercicio no encontrado" });
       }
+      if (esAjeno(req, exercise.professorId)) return res.status(403).json(NO_ES_TUYO);
+
+      await exercise.destroy();
 
       return res.json({ msg: "Ejercicio eliminado correctamente" });
     } catch (err) {
@@ -196,6 +201,7 @@ const exercisesControllers = {
           msg: "Ejercicio no encontrado",
         });
       }
+      if (esAjeno(req, exercise.professorId)) return res.status(403).json(NO_ES_TUYO);
 
       const errores = validarEjercicio({ name, typeEx }, { parcial: true });
       if (Object.keys(errores).length) return responderErrores(res, errores);
@@ -235,12 +241,13 @@ const exercisesControllers = {
     try {
       const { disabled } = req.body;
       if (typeof disabled !== "boolean") {
-        return res.status(400).json({ message: "disabled debe ser booleano" });
+        return res.status(400).json({ message: "Falta el estado del ejercicio" });
       }
       const exercise = await Exercise.findByPk(req.params.id);
       if (!exercise) {
         return res.status(404).json({ message: "Ejercicio no encontrado" });
       }
+      if (esAjeno(req, exercise.professorId)) return res.status(403).json(NO_ES_TUYO);
       await exercise.update({ disabled });
       res.json({ success: true, data: exercise });
     } catch (error) {

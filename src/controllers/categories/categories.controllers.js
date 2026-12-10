@@ -1,16 +1,6 @@
 import Category from "../../models/Category.js";
-import fs from "fs";
-import path from "path";
 import buscarNombreRepetido from "../../utils/buscarNombreRepetido.js";
-
-const removeUploadedFile = async (file) => {
-  if (!file) return;
-  try {
-    await fs.promises.unlink(file.path);
-  } catch (err) {
-    console.error("No se pudo borrar la imagen subida:", err.message);
-  }
-};
+import { subirImagen, borrarImagen } from "../../utils/imagenes.js";
 
 const responderNombreRepetido = (res, existente) =>
   res.status(409).json({
@@ -81,29 +71,25 @@ const categoriesController = {
   },
   createCategory: async (req, res, next) => {
     try {
-      console.log("req.body", req.body);
-      console.log("req.files", req.file);
 
       const { name, active } = req.body;
 
       if (!name || !String(name).trim() || active === undefined || !req.file) {
-        await removeUploadedFile(req.file);
         return res.status(400).json({
           success: false,
           msg: "Faltan campos obligatorios",
         });
       }
-      const { filename } = req.file;
 
       const existente = await buscarNombreRepetido(Category, "name", name);
       if (existente) {
-        await removeUploadedFile(req.file);
         return responderNombreRepetido(res, existente);
       }
 
+      const img = await subirImagen(req.file, "categorias");
       const newCategory = await Category.create({
         name: String(name).trim(),
-        img: filename,
+        img,
         active,
       });
 
@@ -113,7 +99,6 @@ const categoriesController = {
         data: newCategory,
       });
     } catch (error) {
-      await removeUploadedFile(req.file);
       console.log(error.message);
       next(error);
     }
@@ -123,20 +108,18 @@ const categoriesController = {
     try {
       const { id } = req.params;
       const { name, active, lastImg } = req.body;
-      const filename = req.file ? req.file.filename : lastImg;
+      const imagen = req.file || lastImg;
 
       console.log(req.body);
 
       if (!id) {
-        await removeUploadedFile(req.file);
         return res.status(400).json({
           success: false,
           msg: "Falta el ID de la categoría",
         });
       }
 
-      if (!name && !filename && !active) {
-        await removeUploadedFile(req.file);
+      if (!name && !imagen && !active) {
         return res.status(400).json({
           success: false,
           msg: "No hay información para actualizar",
@@ -145,7 +128,6 @@ const categoriesController = {
 
       const category = await Category.findByPk(id);
       if (!category) {
-        await removeUploadedFile(req.file);
         return res.status(404).json({
           success: false,
           msg: "Categoría no encontrada",
@@ -155,29 +137,18 @@ const categoriesController = {
       if (name) {
         const existente = await buscarNombreRepetido(Category, "name", name, id);
         if (existente) {
-          await removeUploadedFile(req.file);
           return responderNombreRepetido(res, existente);
         }
       }
 
+      const img = req.file ? await subirImagen(req.file, "categorias") : lastImg;
       await category.update({
         name: typeof name === "string" ? name.trim() : name,
-        img: filename,
+        img,
         disabled: active,
       });
 
-      if (filename != null && lastImg && lastImg != filename) {
-        const filePath = path.join("uploads", lastImg);
-
-        fs.access(filePath, fs.constants.F_OK, (err) => {
-          if (!err) {
-            fs.unlink(filePath, (err) => {
-              if (err) console.error("Error al borrar imagen antigua:", err);
-              else console.log("Imagen anterior eliminada:", lastImg);
-            });
-          }
-        });
-      }
+      if (req.file && lastImg) await borrarImagen(lastImg);
 
       res.status(200).json({
         success: true,
@@ -185,7 +156,6 @@ const categoriesController = {
         data: category,
       });
     } catch (error) {
-      await removeUploadedFile(req.file);
       console.log(error.message);
       next(error);
     }

@@ -2,6 +2,12 @@ import Exercise from "../../models/Exercise.js";
 import Routine from "../../models/Routine.js";
 import User from "../../models/User.js";
 
+const esAdmin = (req) => req.user?.role === "admin";
+const esAjena = (req, professorId) => !esAdmin(req) && String(professorId) !== String(req.user?.id);
+const NO_ES_TUYA = { success: false, msg: "Solo podés modificar tus propias rutinas" };
+const filtroEjercicios = (req, ids) =>
+  esAdmin(req) ? { id: ids } : { id: ids, professorId: req.user.id };
+
 const routinesController = {
   getAllRoutines: async (req, res, next) => {
     try {
@@ -65,6 +71,7 @@ const routinesController = {
           msg: "Rutina no encontrada o ya está deshabilitada",
         });
       }
+      if (esAjena(req, routine.professorId)) return res.status(403).json(NO_ES_TUYA);
 
       await Exercise.update({ routineId: null }, { where: { routineId: id } });
 
@@ -132,6 +139,7 @@ const routinesController = {
           msg: "Rutina no encontrada",
         });
       }
+      if (esAjena(req, routine.professorId)) return res.status(403).json(NO_ES_TUYA);
 
       const cambios = {};
       if (typeRoutine !== undefined) {
@@ -168,7 +176,7 @@ const routinesController = {
       if (Array.isArray(exercises)) {
         await Exercise.update({ routineId: null }, { where: { routineId: id } });
         if (exercises.length > 0) {
-          await Exercise.update({ routineId: id }, { where: { id: exercises } });
+          await Exercise.update({ routineId: id }, { where: filtroEjercicios(req, exercises) });
         }
       }
       const updatedRoutine = await Routine.findByPk(id, {
@@ -206,16 +214,19 @@ const routinesController = {
           msg: "Faltan campos obligatorios",
         });
       }
+      if (professorId && esAjena(req, professorId)) {
+        return res.status(403).json({ success: false, msg: "Solo podés crear rutinas a tu nombre" });
+      }
       const newRoutine = await Routine.create({
         typeRoutine,
         descRoutine,
-        professorId: professorId || null,
+        professorId: professorId || (esAdmin(req) ? null : req.user.id),
       });
 
       if (Array.isArray(exercises) && exercises.length > 0) {
         await Exercise.update(
           { routineId: newRoutine.id },
-          { where: { id: exercises } },
+          { where: filtroEjercicios(req, exercises) },
         );
       }
 
@@ -270,6 +281,7 @@ const routinesController = {
           .status(404)
           .json({ success: false, msg: "Rutina no encontrada" });
       }
+      if (esAjena(req, routine.professorId)) return res.status(403).json(NO_ES_TUYA);
 
       await routine.update({ disabled });
 

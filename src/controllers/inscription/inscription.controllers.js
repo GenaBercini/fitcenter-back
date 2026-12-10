@@ -25,7 +25,7 @@ const inscriptionController = {
       if (!userId) {
         return res
           .status(400)
-          .json({ success: false, message: "User ID is required" });
+          .json({ success: false, message: "Falta el usuario" });
       }
 
       // Solo te podés inscribir a vos mismo (el admin puede inscribir a cualquiera)
@@ -39,7 +39,7 @@ const inscriptionController = {
       if (!user) {
         return res
           .status(404)
-          .json({ success: false, message: "User not found" });
+          .json({ success: false, message: "Usuario no encontrado" });
       }
 
       if (user.banned) {
@@ -70,14 +70,14 @@ const inscriptionController = {
             await t.rollback();
             return res
               .status(404)
-              .json({ success: false, message: "Activity not found" });
+              .json({ success: false, message: "Clase no encontrada" });
           }
 
           if (activity.capacity <= 0) {
             await t.rollback();
             return res
               .status(400)
-              .json({ success: false, message: "No available spots" });
+              .json({ success: false, message: "No quedan cupos" });
           }
 
           const already = await Inscription.findOne({
@@ -88,7 +88,7 @@ const inscriptionController = {
             await t.rollback();
             return res
               .status(400)
-              .json({ success: false, message: "You already have an activity" });
+              .json({ success: false, message: "Ya estás anotado en una clase. Cancelá esa inscripción para elegir otra." });
           }
 
           inscription = await Inscription.create(
@@ -106,7 +106,7 @@ const inscriptionController = {
 
         return res.json({
           success: true,
-          message: `Enrolled in ${activity.name}`,
+          message: `Te anotaste en ${activity.name}`,
           inscription,
         });
       }
@@ -120,14 +120,14 @@ const inscriptionController = {
             await t.rollback();
             return res
               .status(404)
-              .json({ success: false, message: "Schedule not found" });
+              .json({ success: false, message: "Turno no encontrado" });
           }
 
           if (schedule.capacity <= 0) {
             await t.rollback();
             return res
               .status(400)
-              .json({ success: false, message: "No available spots" });
+              .json({ success: false, message: "No quedan cupos" });
           }
 
           const userSchedules = await Inscription.findAll({
@@ -140,7 +140,7 @@ const inscriptionController = {
             await t.rollback();
             return res
               .status(400)
-              .json({ success: false, message: "You already have 3 schedules" });
+              .json({ success: false, message: "Ya tenés 3 turnos reservados, que es el máximo" });
           }
 
           const sameDay = userSchedules.find(
@@ -150,7 +150,7 @@ const inscriptionController = {
             await t.rollback();
             return res.status(400).json({
               success: false,
-              message: "You already have a schedule that day",
+              message: "Ya tenés un turno ese día",
             });
           }
 
@@ -169,7 +169,7 @@ const inscriptionController = {
 
         return res.json({
           success: true,
-          message: "Schedule booked successfully",
+          message: "Turno reservado",
           inscription,
         });
       }
@@ -184,7 +184,7 @@ const inscriptionController = {
         if (!routine)
           return res
             .status(404)
-            .json({ success: false, message: "Routine not found" });
+            .json({ success: false, message: "Rutina no encontrada" });
 
         const alreadyRoutine = await Inscription.findOne({
           where: { userId, type: "routine" },
@@ -192,7 +192,7 @@ const inscriptionController = {
         if (alreadyRoutine)
           return res.status(400).json({
             success: false,
-            message: "You are already enrolled in a routine",
+            message: "Ya estás anotado en una rutina",
           });
 
         const inscription = await Inscription.create({
@@ -203,17 +203,17 @@ const inscriptionController = {
 
         return res.json({
           success: true,
-          message: `Routine ${routine.typeRoutine} enrolled successfully`,
+          message: `Te anotaste en la rutina ${routine.typeRoutine}`,
           inscription,
         });
       }
 
       return res
         .status(400)
-        .json({ success: false, message: "Invalid inscription type" });
+        .json({ success: false, message: "Tipo de inscripción inválido" });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ success: false, message: "Database error" });
+      res.status(500).json({ success: false, message: "Error en la base de datos" });
     }
   },
 
@@ -245,7 +245,7 @@ const inscriptionController = {
       res.json({ data: inscriptions });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ success: false, message: "Database error" });
+      res.status(500).json({ success: false, message: "Error en la base de datos" });
     }
   },
 
@@ -259,7 +259,7 @@ const inscriptionController = {
       if (!inscription)
         return res
           .status(404)
-          .json({ success: false, message: "Inscription not found" });
+          .json({ success: false, message: "Inscripción no encontrada" });
 
       if (!esDuenioOAdmin(req, inscription.userId))
         return res
@@ -277,10 +277,10 @@ const inscriptionController = {
 
         await inscription.destroy({ transaction: t });
       });
-      res.json({ success: true, message: "Inscription removed successfully" });
+      res.json({ success: true, message: "Inscripción cancelada" });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ success: false, message: "Database error" });
+      res.status(500).json({ success: false, message: "Error en la base de datos" });
     }
   },
 };
