@@ -106,6 +106,28 @@ const controlarSuperposicion = async ({ name, inicio, fin, excludeId }) => {
   return `No puede haber más de ${MAX_CLASES_A_LA_VEZ} clases de "${nombre}" a la vez. En ese horario ya están las de ${horarios}.`;
 };
 
+// Un instructor no puede dar dos clases que se pisen en el horario, sean del tipo que sean.
+const controlarInstructorOcupado = async ({ instructorId, inicio, fin, excludeId, esPropia }) => {
+  const condiciones = { instructorId };
+  if (excludeId) condiciones.id = { [Op.ne]: excludeId };
+  const suyas = await Activity.findAll({ where: condiciones, order: [["startTime", "ASC"]] });
+
+  const choque = suyas.find((a) => {
+    const s = aMinutos(a.startTime);
+    const e = aMinutos(a.endTime);
+    return s !== null && e !== null && s < fin && inicio < e;
+  });
+  if (!choque) return null;
+
+  const horario = `de ${formatoHora(choque.startTime)} a ${formatoHora(choque.endTime)}`;
+  return esPropia
+    ? `Ya tenés la clase de "${choque.name}" ${horario}. No podés dar dos clases al mismo tiempo.`
+    : `Ese instructor ya tiene la clase de "${choque.name}" ${horario}. No puede dar dos clases al mismo tiempo.`;
+};
+
+const responderInstructorOcupado = (req, res, mensaje) =>
+  responderErrores(res, { [esAdmin(req) ? "instructorId" : "startTime"]: mensaje }, 409);
+
 const esAdmin = (req) => req.user?.role === "admin";
 const esAjena = (req, instructorId) => !esAdmin(req) && String(instructorId) !== String(req.user?.id);
 const NO_ES_TUYA = { success: false, msg: "Solo podés modificar tus propias clases" };
@@ -170,6 +192,14 @@ const activityController = {
           instructorId: "El instructor elegido no existe o no tiene rol de instructor",
         });
       }
+
+      const ocupado = await controlarInstructorOcupado({
+        instructorId: instructor.id,
+        inicio,
+        fin,
+        esPropia: !esAdmin(req),
+      });
+      if (ocupado) return responderInstructorOcupado(req, res, ocupado);
 
       const superposicion = await controlarSuperposicion({ name, inicio, fin });
       if (superposicion) return responderErrores(res, { startTime: superposicion }, 409);
@@ -236,6 +266,15 @@ const activityController = {
         }
         cambios.instructorId = instructor.id;
       }
+
+      const ocupado = await controlarInstructorOcupado({
+        instructorId: cambios.instructorId ?? activity.instructorId,
+        inicio,
+        fin,
+        excludeId: activity.id,
+        esPropia: !esAdmin(req),
+      });
+      if (ocupado) return responderInstructorOcupado(req, res, ocupado);
 
       const superposicion = await controlarSuperposicion({
         name: nombreFinal,
