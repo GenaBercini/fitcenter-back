@@ -9,7 +9,7 @@ import {
 import stripe from "../../../config/stripe.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
-import { usuarioDelToken, MENSAJE_PENDIENTE, MENSAJE_BAJA, errorDeCuenta, esDuenioOAdmin } from "../../middlewares/auth.js";
+import { usuarioDelToken, MENSAJE_PENDIENTE, MENSAJE_BAJA, MENSAJE_RECHAZO, errorDeCuenta, esDuenioOAdmin } from "../../middlewares/auth.js";
 import Activity from "../../models/Activity.js";
 import Schedule from "../../models/Schedule.js";
 import Inscription from "../../models/Inscription.js";
@@ -463,12 +463,13 @@ const userController = {
       const user = await User.findByPk(req.params.id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
-      const approved = req.body?.approved !== false;
-      await user.update({ approved });
+      const rechazar = req.body?.rejected === true;
+      const approved = !rechazar && req.body?.approved !== false;
+      await user.update({ approved, rejected: rechazar });
 
       res.status(200).json({
         success: true,
-        message: approved ? "Cuenta aprobada" : "Cuenta pasada a pendiente",
+        message: rechazar ? "Solicitud rechazada" : approved ? "Cuenta aprobada" : "Cuenta pasada a pendiente",
         data: user,
       });
     } catch (error) {
@@ -649,6 +650,11 @@ const userController = {
       if (userDB.disabled) {
         const err = new ErrorResponse(MENSAJE_BAJA, 403);
         err.code = "account_disabled";
+        return next(err);
+      }
+      if (userDB.rejected) {
+        const err = new ErrorResponse(MENSAJE_RECHAZO, 403);
+        err.code = "account_rejected";
         return next(err);
       }
       if (!userDB.approved) {

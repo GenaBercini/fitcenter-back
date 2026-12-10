@@ -11,10 +11,13 @@ const leerToken = (req) => {
 export const MENSAJE_PENDIENTE =
   "Tu cuenta está pendiente de aprobación. Un administrador tiene que habilitarla para que puedas entrar.";
 
+export const MENSAJE_RECHAZO = "Tu solicitud fue rechazada. Hablá con un administrador si creés que es un error.";
+
 export const MENSAJE_BAJA = "Tu cuenta está dada de baja. Hablá con un administrador para volver a habilitarla.";
 
 export const errorDeCuenta = (user) => {
   if (user.disabled) return { mensaje: MENSAJE_BAJA, code: "account_disabled" };
+  if (user.rejected) return { mensaje: MENSAJE_RECHAZO, code: "account_rejected" };
   if (!user.approved) return { mensaje: MENSAJE_PENDIENTE, code: "pending_approval" };
   return null;
 };
@@ -39,8 +42,8 @@ export const requireAuth = async (req, res, next) => {
 
     const user = await User.findOne({ where: { uid: data.user.id } });
     if (!user) return next(new ErrorResponse("Usuario no encontrado", 401));
-    if (user.disabled) return next(new ErrorResponse(MENSAJE_BAJA, 403));
-    if (!user.approved) return next(new ErrorResponse(MENSAJE_PENDIENTE, 403));
+    const bloqueo = errorDeCuenta(user);
+    if (bloqueo) return next(new ErrorResponse(bloqueo.mensaje, 403));
 
     req.user = user;
     next();

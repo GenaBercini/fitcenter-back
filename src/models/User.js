@@ -62,6 +62,11 @@ const User = sequelize.define(
       allowNull: false,
       defaultValue: true,
     },
+    rejected: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     membershipType: {
       type: DataTypes.ENUM("Guest","Basic", "Premium", "Pending"),
       allowNull: false,
