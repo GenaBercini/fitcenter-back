@@ -3,6 +3,7 @@ import CartItem from "../../models/CartItem.js";
 import Product from "../../models/Product.js";
 import User from "../../models/User.js";
 import { calculateCartTotal } from "../../utils/calculateCartTotal.js";
+import { marcarCarritoPagado } from "../../utils/carrito.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import stripe from "../../../config/stripe.js";
 import { fn, col, literal } from "sequelize";
@@ -327,6 +328,27 @@ const cartController = {
         message: "Sesión de checkout creada",
         data: { url: session.url },
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  confirmCheckout: async (req, res, next) => {
+    try {
+      const { sessionId } = req.body;
+      if (!sessionId) return next(new ErrorResponse("Falta el id de la sesión de pago", 400));
+
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      const cartId = session.metadata?.cartId;
+      if (!cartId || session.metadata?.userId !== String(req.user.id)) {
+        return next(new ErrorResponse("Ese pago no es tuyo", 403));
+      }
+      if (session.payment_status !== "paid") {
+        return next(new ErrorResponse("El pago todavía no se acreditó", 409));
+      }
+
+      const cart = await marcarCarritoPagado(cartId, session.payment_intent);
+      res.json({ success: true, message: "Compra confirmada", data: cart });
     } catch (error) {
       next(error);
     }

@@ -1,11 +1,7 @@
 import stripe from "../../../config/stripe.js";
-import Cart from "../../models/Cart.js";
-import CartItem from "../../models/CartItem.js";
-import Product from "../../models/Product.js";
-import sequelize from "../../../config/database.js";
-import User from "../../models/User.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import { activarMembresia } from "../../utils/membresia.js";
+import { marcarCarritoPagado } from "../../utils/carrito.js";
 
 const stripeController = {
   stripeWebhook: async (req, res, next) => {
@@ -28,23 +24,7 @@ const stripeController = {
       const paymentIntent = session.payment_intent;
 
       if (metadata.cartId) {
-        await sequelize.transaction(async (t) => {
-          const cart = await Cart.findByPk(metadata.cartId, { transaction: t, lock: t.LOCK.UPDATE });
-          if (!cart || cart.status !== "Pending") return;
-
-          cart.status = "Paid";
-          cart.paymentDate = new Date();
-          cart.paymentIntentId = paymentIntent;
-          await cart.save({ transaction: t });
-
-          const items = await CartItem.findAll({ where: { cartId: cart.id }, transaction: t });
-          for (const item of items) {
-            const product = await Product.findByPk(item.productId, { transaction: t, lock: t.LOCK.UPDATE });
-            if (!product) continue;
-            product.stock = Math.max(0, product.stock - item.quantity);
-            await product.save({ transaction: t });
-          }
-        });
+        await marcarCarritoPagado(metadata.cartId, paymentIntent);
       }
     }
 

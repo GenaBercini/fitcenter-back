@@ -10,6 +10,7 @@ router.get("/:userId", requireAuth, requireSelfOrAdmin(), cartController.getOrCr
 router.post("/add/:idCart", requireAuth, cartController.addToCart);
 router.delete("/remove/:idCart", requireAuth, cartController.removeFromCart);
 router.post("/checkout/cancel", requireAuth, cartController.cancelCheckout);
+router.post("/checkout/confirm", requireAuth, cartController.confirmCheckout);
 router.post("/checkout/:userId", requireAuth, requireSelfOrAdmin(), cartController.createCheckoutCart);
 
 export default router;
