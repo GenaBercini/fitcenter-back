@@ -8,6 +8,7 @@ import stripe from "../../../config/stripe.js";
 import { fn, col, literal } from "sequelize";
 import MembershipPayment from "../../models/MembershipPayment.js";
 import { esDuenioOAdmin } from "../../middlewares/auth.js";
+import sequelize from "../../../config/database.js";
 
 const cartController = {
   getAllCarts: async (req, res, next) => {
@@ -327,6 +328,38 @@ const cartController = {
         message: "Sesión de checkout creada",
         data: { url: session.url },
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  // Si se cancela el pago en Stripe, el carrito vuelve a estar abierto con sus productos
+  cancelCheckout: async (req, res, next) => {
+    try {
+      const userId = req.user.id;
+      const pendiente = await Cart.findOne({
+        where: { userId, status: "Pending" },
+        order: [["updatedAt", "DESC"]],
+      });
+      if (!pendiente) {
+        return res.json({ success: true, msg: "No había un pago pendiente" });
+      }
+
+      const abierto = await Cart.findOne({
+        where: { userId, status: "Open" },
+        include: { model: CartItem, as: "items" },
+      });
+      if (abierto && abierto.items.length > 0) {
+        return res.json({ success: true, msg: "Ya tenés otro carrito abierto" });
+      }
+
+      await sequelize.transaction(async (t) => {
+        if (abierto) await abierto.destroy({ transaction: t });
+        pendiente.status = "Open";
+        await pendiente.save({ transaction: t });
+      });
+
+      res.json({ success: true, msg: "El carrito volvió a quedar abierto", data: pendiente });
     } catch (error) {
       next(error);
     }
