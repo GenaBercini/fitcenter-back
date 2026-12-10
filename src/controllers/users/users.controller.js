@@ -406,8 +406,8 @@ const userController = {
       if (typeof disabled !== "boolean") return next(new ErrorResponse("Falta el estado de la cuenta", 400));
       const user = await User.findByPk(req.params.id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
-      if (!["professor", "instructor"].includes(user.role)) {
-        return next(new ErrorResponse("Solo se pueden dar de baja profesores e instructores", 400));
+      if (user.role === "admin") {
+        return next(new ErrorResponse("No se puede dar de baja a un administrador", 400));
       }
 
       await user.update({ disabled });
