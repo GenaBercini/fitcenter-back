@@ -10,6 +10,18 @@ const leerToken = (req) => {
   return req.cookies?.["sb-access-token"] || null;
 };
 
+export const MENSAJE_PENDIENTE =
+  "Tu cuenta está pendiente de aprobación. Un administrador tiene que habilitarla para que puedas entrar.";
+
+// Devuelve el usuario del token, o null si no hay token o no es válido
+export const usuarioDelToken = async (req) => {
+  const token = leerToken(req);
+  if (!token) return null;
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data?.user) return null;
+  return User.findOne({ where: { uid: data.user.id } });
+};
+
 // Exige sesión iniciada: valida el token con Supabase y deja el usuario en req.user
 export const requireAuth = async (req, res, next) => {
   try {
@@ -23,6 +35,7 @@ export const requireAuth = async (req, res, next) => {
 
     const user = await User.findOne({ where: { uid: data.user.id } });
     if (!user) return next(new ErrorResponse("Usuario no encontrado", 401));
+    if (!user.approved) return next(new ErrorResponse(MENSAJE_PENDIENTE, 403));
 
     req.user = user;
     next();

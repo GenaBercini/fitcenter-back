@@ -14,6 +14,7 @@ router.get("/auth/google",  usersController.googleLogin);
 router.put("/payMembership/:userId", requireAuth, requireSelfOrAdmin(), usersController.createCheckoutMembership);
 router.post("/auth/google/save", usersController.googleSave);
 router.get("/:id", requireAuth, requireSelfOrAdmin("id"), usersController.getUserById);
+router.patch("/:id/approve", soloAdmin, usersController.approveUser);
 router.put("/:id", requireAuth, requireSelfOrAdmin("id"), usersController.updateUser);
 router.delete("/:id", soloAdmin, usersController.deleteUser);
 

@@ -9,6 +9,7 @@ import {
 import stripe from "../../../config/stripe.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
+import { usuarioDelToken, MENSAJE_PENDIENTE } from "../../middlewares/auth.js";
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
 
@@ -166,8 +167,11 @@ const userController = {
         }
       }
 
-      // 4) Usuario en nuestra base
+      // 4) Usuario en nuestra base. Profesores e instructores quedan pendientes,
+      // salvo que los cree un admin desde el dashboard
       const esStaff = datos.role === "professor" || datos.role === "instructor";
+      const quienCrea = esStaff ? await usuarioDelToken(req) : null;
+      const aprobado = !esStaff || quienCrea?.role === "admin";
       nuevoUsuario = await User.create({
         first_name: datos.first_name,
         last_name: datos.last_name,
@@ -178,6 +182,7 @@ const userController = {
         role: datos.role,
         registration_number: esStaff ? datos.registration_number : null,
         image_url,
+        approved: aprobado,
       });
 
       // 5) Mail de confirmación (si no sale, se deshace todo para que se pueda reintentar)
@@ -193,7 +198,9 @@ const userController = {
 
       res.status(201).json({
         success: true,
-        msg: `Te mandamos un mail a ${datos.email} para confirmar tu cuenta.`,
+        msg: aprobado
+          ? `Te mandamos un mail a ${datos.email} para confirmar tu cuenta.`
+          : `Te mandamos un mail a ${datos.email} para confirmar tu cuenta. Además, un administrador tiene que aprobarla antes de que puedas entrar.`,
         data: nuevoUsuario,
         warnings: avisos,
       });
@@ -336,6 +343,31 @@ const userController = {
       const user = await User.findByPk(id);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
+      // Mismas reglas que el registro, solo para los campos que vinieron
+      const errores = {};
+      if (first_name && !REGLAS.nombre.test(limpiar(first_name)))
+        errores.first_name = "El nombre solo puede tener letras (2 a 50)";
+      if (last_name && !REGLAS.nombre.test(limpiar(last_name)))
+        errores.last_name = "El apellido solo puede tener letras (2 a 50)";
+      if (phone && !REGLAS.telefono.test(limpiar(phone).replace(/[\s-]/g, "")))
+        errores.phone = "El celular solo puede tener números (7 a 15)";
+      if (address && (limpiar(address).length < 5 || limpiar(address).length > 120))
+        errores.address = "La dirección debe tener entre 5 y 120 caracteres";
+      if (registration_number && !REGLAS.matricula.test(limpiar(registration_number)))
+        errores.registration_number = "La matrícula solo puede tener letras, números o guiones";
+      if (Object.keys(errores).length) {
+        return res.status(400).json({
+          success: false,
+          message: Object.values(errores)[0],
+          errors: errores,
+        });
+      }
+
+      // El email es el de la cuenta de Supabase: si cambiara solo acá, no podría iniciar sesión
+      if (email && limpiar(email).toLowerCase() !== user.email) {
+        return next(new ErrorResponse("El email no se puede cambiar", 400));
+      }
+
       // Solo un admin puede cambiar el rol (si no, cualquiera se haría admin)
       if (role && role !== user.role && req.user?.role !== "admin") {
         return next(new ErrorResponse("No podés cambiar tu propio rol", 403));
@@ -375,6 +407,23 @@ const userController = {
       res.status(200).json({
         success: true,
         message: "Usuario actualizado correctamente",
+        data: user,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+  approveUser: async (req, res, next) => {
+    try {
+      const user = await User.findByPk(req.params.id);
+      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+
+      const approved = req.body?.approved !== false;
+      await user.update({ approved });
+
+      res.status(200).json({
+        success: true,
+        message: approved ? "Cuenta aprobada" : "Cuenta pasada a pendiente",
         data: user,
       });
     } catch (error) {
@@ -423,15 +472,20 @@ const userController = {
         return next(err);
       }
 
+      const userDB = await User.findOne({ where: { uid: data.user.id } });
+      if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
+      if (!userDB.approved) {
+        const err = new ErrorResponse(MENSAJE_PENDIENTE, 403);
+        err.code = "pending_approval";
+        return next(err);
+      }
+
       res.cookie("sb-access-token", data.session?.access_token || "", {
         httpOnly: true,
         secure: false,
         sameSite: "lax",
         maxAge: 1000 * 60 * 60 * 24,
       });
-
-      const userDB = await User.findOne({ where: { uid: data.user.id } });
-      if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
 
       res.json({
         success: true,
@@ -456,6 +510,7 @@ const userController = {
 
       const userDB = await User.findOne({ where: { uid: data.user.id } });
       if (!userDB) return next(new ErrorResponse("Usuario no encontrado", 404));
+      if (!userDB.approved) return next(new ErrorResponse(MENSAJE_PENDIENTE, 403));
       res.json({
         success: true,
         message: "Sesion encontrada",
@@ -528,6 +583,15 @@ const userController = {
           image_url: meta.avatar_url || meta.picture || IMAGEN_POR_DEFECTO,
         });
         nuevo = true;
+      }
+
+      if (!userDB.approved) {
+        const err = new ErrorResponse(
+          "¡Listo, confirmaste tu email! " + MENSAJE_PENDIENTE,
+          403
+        );
+        err.code = "pending_approval";
+        return next(err);
       }
 
       res.cookie("sb-access-token", token, {

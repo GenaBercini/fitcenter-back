@@ -46,6 +46,12 @@ const User = sequelize.define(
       type: DataTypes.BOOLEAN,
       defaultValue: false,
     },
+    // Profesores e instructores que se registran solos quedan pendientes hasta que un admin los apruebe
+    approved: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
     membershipType: {
       type: DataTypes.ENUM("Guest","Basic", "Premium", "Pending"),
       allowNull: false,
