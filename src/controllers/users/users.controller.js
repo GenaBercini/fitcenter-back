@@ -10,23 +10,12 @@ import stripe from "../../../config/stripe.js";
 import ErrorResponse from "../../utils/errorConstructor.js";
 import { enviarMailConfirmacion } from "../../utils/mailRegistro.js";
 import { usuarioDelToken, MENSAJE_PENDIENTE } from "../../middlewares/auth.js";
-import Membership from "../../models/Membership.js";
 import Activity from "../../models/Activity.js";
 import Schedule from "../../models/Schedule.js";
 import Inscription from "../../models/Inscription.js";
 import sequelize from "../../../config/database.js";
-import { fecha, membresiaVigente, motivoParaNoPagar, periodoPagado } from "../../utils/membresia.js";
+import { fecha, membresiaVigente } from "../../utils/membresia.js";
 
-const precioMembresia = async (membershipType) => {
-  const priceId = membershipType === "Basic" ? process.env.PRICE_BASIC : process.env.PRICE_PREMIUM;
-  if (priceId) {
-    const price = await stripe.prices.retrieve(priceId);
-    return { unit_amount: price.unit_amount, currency: price.currency };
-  }
-  const plan = await Membership.findOne({ where: { type: membershipType } });
-  if (!plan) throw new ErrorResponse(`No existe el plan ${membershipType}`, 404);
-  return { unit_amount: Math.round(plan.monthly_price * 100), currency: "usd" };
-};
 
 const redirectUrl = process.env.FRONTEND_URL || "http://localhost:5173/";
 
@@ -632,12 +621,11 @@ const userController = {
         return next(new ErrorResponse("No tenés una membresía activa", 400));
       }
 
-      // Usuarios que pagaron con el sistema anterior pueden tener una suscripción viva en Stripe
+      // Se cancela la suscripción para que Stripe no le vuelva a cobrar el mes siguiente
       try {
-        const { data } = await stripe.subscriptions.search({
-          query: `status:'active' AND metadata['userId']:'${user.id}'`,
-        });
-        for (const sub of data) await stripe.subscriptions.cancel(sub.id);
+        for await (const sub of stripe.subscriptions.list({ status: "active", limit: 100 })) {
+          if (sub.metadata?.userId === String(user.id)) await stripe.subscriptions.cancel(sub.id);
+        }
       } catch (err) {
         console.error("No se pudieron revisar las suscripciones de Stripe:", err.message);
       }
@@ -655,35 +643,80 @@ const userController = {
 
     try {
       if (!process.env.STRIPE_SECRET_KEY) {
-        return next(new ErrorResponse("STRIPE_SECRET_KEY no configurada en el entorno", 500));
+        return next(
+          new ErrorResponse(
+            "STRIPE_SECRET_KEY no configurada en el entorno",
+            500,
+          ),
+        );
       }
 
       if (!membershipType || !["Basic", "Premium"].includes(membershipType)) {
-        return next(new ErrorResponse('membershipType debe ser "Basic" o "Premium"', 400));
+        return next(
+          new ErrorResponse('membershipType debe ser "Basic" o "Premium"', 400),
+        );
       }
 
       const user = await User.findByPk(userId);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
-      const motivo = motivoParaNoPagar(user, membershipType);
-      if (motivo) return next(new ErrorResponse(motivo, 400));
+      if (membresiaVigente(user)) {
+        return next(
+          new ErrorResponse(
+            `Ya tenés el plan ${user.membershipType} hasta el ${fecha(user.membershipEndDate)} y se renueva solo cada mes.`,
+            400,
+          ),
+        );
+      }
 
-      const precio = await precioMembresia(membershipType);
-      const { membershipStartDate, membershipEndDate } = periodoPagado(user, membershipType);
-      const desde = membresiaVigente(user) ? user.membershipEndDate : membershipStartDate;
+      const priceId =
+        membershipType === "Basic"
+          ? process.env.PRICE_BASIC
+          : process.env.PRICE_PREMIUM;
+      if (!priceId) {
+        return next(
+          new ErrorResponse(
+            `No se encontró PRICE para ${membershipType}. Revise las variables de entorno PRICE_BASIC / PRICE_PREMIUM`,
+            500,
+          ),
+        );
+      }
 
+      let priceObj;
+      try {
+        priceObj = await stripe.prices.retrieve(priceId);
+      } catch (err) {
+        return next(
+          new ErrorResponse(
+            `Error al validar el Price en Stripe: ${err.message}`,
+            400,
+          ),
+        );
+      }
+
+      if (!priceObj) {
+        return next(
+          new ErrorResponse(
+            "Price no encontrado en Stripe. Verifique el ID de precio.",
+            400,
+          ),
+        );
+      }
+
+      if (!priceObj.recurring) {
+        return next(
+          new ErrorResponse(
+            "El Price configurado no es recurrente. Para suscripciones el Price en Stripe debe tener un campo `recurring` (usar un Price de tipo suscripción).",
+            400,
+          ),
+        );
+      }
       const session = await stripe.checkout.sessions.create({
-        mode: "payment",
+        mode: "subscription",
+        payment_method_collection: "always",
         line_items: [
           {
-            price_data: {
-              currency: precio.currency,
-              unit_amount: precio.unit_amount,
-              product_data: {
-                name: `Membresía ${membershipType}`,
-                description: `Del ${fecha(desde)} al ${fecha(membershipEndDate)}`,
-              },
-            },
+            price: priceId,
             quantity: 1,
           },
         ],
@@ -691,6 +724,13 @@ const userController = {
           userId,
           membershipPayment: "true",
           membershipType,
+        },
+        subscription_data: {
+          metadata: {
+            userId,
+            membershipPayment: "true",
+            membershipType,
+          },
         },
         success_url: `${process.env.CLIENT_URL}/membership/success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${process.env.CLIENT_URL}/membership/cancel`,
