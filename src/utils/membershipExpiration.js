@@ -18,6 +18,7 @@ export const vencerMembresias = async () => {
     user.membershipType = "Guest";
     user.membershipStartDate = null;
     user.membershipEndDate = null;
+    user.membershipCancelled = false;
     await user.save();
 
     console.log(`Usuario ${user.email} pasó a Guest (membresía vencida)`);

@@ -1,5 +1,6 @@
 import User from "../models/User.js";
 import MembershipPayment from "../models/MembershipPayment.js";
+import Membership from "../models/Membership.js";
 import sequelize from "../../config/database.js";
 import stripe from "../../config/stripe.js";
 
@@ -10,12 +11,23 @@ export const membresiaVigente = (user, ahora = new Date()) =>
 
 export const fecha = (d) => new Date(d).toLocaleDateString("es-AR");
 
-// PRICE_BASIC / PRICE_PREMIUM puede ser el id de un precio de Stripe (price_...) o directamente el monto mensual en dólares
-export const lineaMembresia = (membershipType) => {
-  const valor = String((membershipType === "Basic" ? process.env.PRICE_BASIC : process.env.PRICE_PREMIUM) || "").trim();
-  if (valor.startsWith("price_")) return { price: valor, quantity: 1 };
-  const monto = Number(valor);
-  if (!valor || !(monto > 0)) return null;
+// El precio sale de la tabla de membresías (lo edita el admin). Si en el .env hay un precio de Stripe (price_...), manda ese.
+const precioDelEnv = (membershipType) =>
+  String((membershipType === "Basic" ? process.env.PRICE_BASIC : process.env.PRICE_PREMIUM) || "").trim();
+
+export const montoMembresia = async (membershipType) => {
+  const env = precioDelEnv(membershipType);
+  if (env.startsWith("price_")) return (await stripe.prices.retrieve(env)).unit_amount / 100;
+  const plan = await Membership.findOne({ where: { type: membershipType, disabled: false } });
+  if (plan) return plan.monthly_price;
+  return Number(env) > 0 ? Number(env) : null;
+};
+
+export const lineaMembresia = async (membershipType) => {
+  const env = precioDelEnv(membershipType);
+  if (env.startsWith("price_")) return { price: env, quantity: 1 };
+  const monto = await montoMembresia(membershipType);
+  if (!(monto > 0)) return null;
   return {
     price_data: {
       currency: "usd",
@@ -25,14 +37,6 @@ export const lineaMembresia = (membershipType) => {
     },
     quantity: 1,
   };
-};
-
-export const montoMembresia = async (membershipType) => {
-  const linea = lineaMembresia(membershipType);
-  if (!linea) return null;
-  if (linea.price_data) return linea.price_data.unit_amount / 100;
-  const precio = await stripe.prices.retrieve(linea.price);
-  return precio.unit_amount / 100;
 };
 
 // La usan el webhook y la pantalla de pago exitoso: la factura se registra una sola vez
@@ -59,7 +63,7 @@ export const activarMembresia = async ({ userId, membershipType, invoice }) =>
     const fin = new Date(inicio);
     fin.setDate(fin.getDate() + 30);
     await user.update(
-      { membershipType, membershipStartDate: inicio, membershipEndDate: fin },
+      { membershipType, membershipStartDate: inicio, membershipEndDate: fin, membershipCancelled: false },
       { transaction: t },
     );
     return user;

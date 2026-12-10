@@ -51,6 +51,11 @@ const User = sequelize.define(
       allowNull: false,
       defaultValue: false,
     },
+    membershipCancelled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     // Profesores e instructores que se registran solos quedan pendientes hasta que un admin los apruebe
     approved: {
       type: DataTypes.BOOLEAN,

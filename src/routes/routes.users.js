@@ -19,6 +19,7 @@ router.get("/:id", requireAuth, requireSelfOrAdmin("id"), usersController.getUse
 router.patch("/:id/approve", soloAdmin, usersController.approveUser);
 router.patch("/:id", soloAdmin, usersController.statusUser);
 router.post("/:id/membership/cancel", requireAuth, requireSelfOrAdmin("id"), usersController.cancelMembership);
+router.post("/:id/membership/resume", requireAuth, requireSelfOrAdmin("id"), usersController.resumeMembership);
 router.put("/:id", requireAuth, requireSelfOrAdmin("id"), usersController.updateUser);
 router.delete("/:id", soloAdmin, usersController.deleteUser);
 

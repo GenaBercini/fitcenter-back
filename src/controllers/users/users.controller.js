@@ -108,6 +108,36 @@ const separarNombre = (completo = "") => {
   return { first_name: partes[0] || "", last_name: partes.slice(1).join(" ") || null };
 };
 
+// Dar de baja no corta el mes ya pagado: frena la renovación y el plan sigue hasta que vence
+const cambiarRenovacion = async (req, res, next, cancelar) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+    if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
+    if (!membresiaVigente(user)) return next(new ErrorResponse("No tiene una membresía activa", 400));
+
+    try {
+      for await (const sub of stripe.subscriptions.list({ status: "active", limit: 100 })) {
+        if (sub.metadata?.userId === String(user.id)) {
+          await stripe.subscriptions.update(sub.id, { cancel_at_period_end: cancelar });
+        }
+      }
+    } catch (err) {
+      console.error("No se pudieron revisar las suscripciones de Stripe:", err.message);
+    }
+
+    await user.update({ membershipCancelled: cancelar });
+    res.json({
+      success: true,
+      message: cancelar
+        ? `Membresía dada de baja: sigue activa hasta el ${fecha(user.membershipEndDate)} y no se renueva`
+        : "La membresía se va a renovar normalmente",
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const userController = {
   createUser: async (req, res, next) => {
     let uid = null;
@@ -640,29 +670,10 @@ const userController = {
       next(error);
     }
   },
-  cancelMembership: async (req, res, next) => {
-    try {
-      const user = await User.findByPk(req.params.id);
-      if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
-      if (!membresiaVigente(user)) {
-        return next(new ErrorResponse("No tenés una membresía activa", 400));
-      }
+  cancelMembership: async (req, res, next) => cambiarRenovacion(req, res, next, true),
 
-      // Se cancela la suscripción para que Stripe no le vuelva a cobrar el mes siguiente
-      try {
-        for await (const sub of stripe.subscriptions.list({ status: "active", limit: 100 })) {
-          if (sub.metadata?.userId === String(user.id)) await stripe.subscriptions.cancel(sub.id);
-        }
-      } catch (err) {
-        console.error("No se pudieron revisar las suscripciones de Stripe:", err.message);
-      }
+  resumeMembership: async (req, res, next) => cambiarRenovacion(req, res, next, false),
 
-      await user.update({ membershipType: "Guest", membershipStartDate: null, membershipEndDate: null });
-      res.json({ success: true, message: "Diste de baja tu membresía", data: user });
-    } catch (error) {
-      next(error);
-    }
-  },
 
   membershipPrices: async (req, res, next) => {
     try {
@@ -729,7 +740,7 @@ const userController = {
         );
       }
 
-      const linea = lineaMembresia(membershipType);
+      const linea = await lineaMembresia(membershipType);
       if (!linea) {
         return next(
           new ErrorResponse(
