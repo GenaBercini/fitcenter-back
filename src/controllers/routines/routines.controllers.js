@@ -8,6 +8,17 @@ const NO_ES_TUYA = { success: false, msg: "Solo podés modificar tus propias rut
 const filtroEjercicios = (req, ids) =>
   esAdmin(req) ? { id: ids } : { id: ids, professorId: req.user.id };
 
+// Un ejercicio puede estar en muchas rutinas
+const ejerciciosPermitidos = (req, ids) =>
+  Exercise.findAll({ where: filtroEjercicios(req, ids), attributes: ["id"] });
+
+const INCLUDE_EJERCICIOS = {
+  model: Exercise,
+  as: "exercises",
+  attributes: ["id", "name", "typeEx"],
+  through: { attributes: [] },
+};
+
 const routinesController = {
   getAllRoutines: async (req, res, next) => {
     try {
@@ -18,11 +29,7 @@ const routinesController = {
       const allRoutines = await Routine.findAll({
         where,
         include: [
-          {
-            model: Exercise,
-            as: "exercises",
-            attributes: ["id", "name", "typeEx"],
-          },
+          INCLUDE_EJERCICIOS,
           {
             model: User,
             as: "professor",
@@ -73,7 +80,7 @@ const routinesController = {
       }
       if (esAjena(req, routine.professorId)) return res.status(403).json(NO_ES_TUYA);
 
-      await Exercise.update({ routineId: null }, { where: { routineId: id } });
+      await routine.setExercises([]);
 
       await routine.update({ disabled: true });
 
@@ -95,11 +102,7 @@ const routinesController = {
       const routine = await Routine.findOne({
         where: { id, disabled: false },
         include: [
-          {
-            model: Exercise,
-            as: "exercises",
-            attributes: ["id", "name", "typeEx"],
-          },
+          INCLUDE_EJERCICIOS,
           {
             model: User,
             as: "professor",
@@ -174,18 +177,11 @@ const routinesController = {
       await routine.update(cambios);
 
       if (Array.isArray(exercises)) {
-        await Exercise.update({ routineId: null }, { where: { routineId: id } });
-        if (exercises.length > 0) {
-          await Exercise.update({ routineId: id }, { where: filtroEjercicios(req, exercises) });
-        }
+        await routine.setExercises(exercises.length ? await ejerciciosPermitidos(req, exercises) : []);
       }
       const updatedRoutine = await Routine.findByPk(id, {
         include: [
-          {
-            model: Exercise,
-            as: "exercises",
-            attributes: ["id", "name", "typeEx"],
-          },
+          INCLUDE_EJERCICIOS,
           {
             model: User,
             as: "professor",
@@ -224,19 +220,12 @@ const routinesController = {
       });
 
       if (Array.isArray(exercises) && exercises.length > 0) {
-        await Exercise.update(
-          { routineId: newRoutine.id },
-          { where: filtroEjercicios(req, exercises) },
-        );
+        await newRoutine.setExercises(await ejerciciosPermitidos(req, exercises));
       }
 
       const routineWithRelations = await Routine.findByPk(newRoutine.id, {
         include: [
-          {
-            model: Exercise,
-            as: "exercises",
-            attributes: ["id", "name", "typeEx"],
-          },
+          INCLUDE_EJERCICIOS,
           {
             model: User,
             as: "professor",
