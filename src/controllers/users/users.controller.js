@@ -744,6 +744,10 @@ const userController = {
       const user = await User.findByPk(userId);
       if (!user) return next(new ErrorResponse("Usuario no encontrado", 404));
 
+      if (user.role !== "client") {
+        return next(new ErrorResponse("Las membresías son solo para cuentas de cliente.", 403));
+      }
+
       if (membresiaVigente(user)) {
         return next(
           new ErrorResponse(
