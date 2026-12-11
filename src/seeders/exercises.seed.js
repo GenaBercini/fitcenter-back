@@ -3,27 +3,27 @@ import Routine from "../models/Routine.js";
 import User from "../models/User.js";
 
 const exercises = [
-  { name: "Sentadilla con peso corporal", typeEx: "Piernas", routine: "Principiantes" },
-  { name: "Flexiones de brazos", typeEx: "Pecho", routine: "Principiantes" },
-  { name: "Plancha", typeEx: "Core", routine: "Principiantes" },
-  { name: "Bicicleta fija", typeEx: "Cardio", routine: "Principiantes" },
+  { name: "Sentadilla con peso corporal", typeEx: "Piernas", routines: ["Principiantes"] },
+  { name: "Flexiones de brazos", typeEx: "Pecho", routines: ["Principiantes", "Cardio y resistencia"] },
+  { name: "Plancha", typeEx: "Core", routines: ["Principiantes", "Cardio y resistencia"] },
+  { name: "Bicicleta fija", typeEx: "Cardio", routines: ["Principiantes"] },
 
-  { name: "Sentadilla con barra", typeEx: "Piernas", routine: "Fuerza" },
-  { name: "Peso muerto", typeEx: "Espalda", routine: "Fuerza" },
-  { name: "Press de banca", typeEx: "Pecho", routine: "Fuerza" },
-  { name: "Press militar", typeEx: "Hombros", routine: "Fuerza" },
+  { name: "Sentadilla con barra", typeEx: "Piernas", routines: ["Fuerza", "Hipertrofia"] },
+  { name: "Peso muerto", typeEx: "Espalda", routines: ["Fuerza"] },
+  { name: "Press de banca", typeEx: "Pecho", routines: ["Fuerza", "Hipertrofia"] },
+  { name: "Press militar", typeEx: "Hombros", routines: ["Fuerza"] },
 
-  { name: "Remo con barra", typeEx: "Espalda", routine: "Hipertrofia" },
-  { name: "Zancadas con mancuernas", typeEx: "Piernas", routine: "Hipertrofia" },
-  { name: "Curl de bíceps", typeEx: "Brazos", routine: "Hipertrofia" },
-  { name: "Fondos en paralelas", typeEx: "Brazos", routine: "Hipertrofia" },
+  { name: "Remo con barra", typeEx: "Espalda", routines: ["Hipertrofia"] },
+  { name: "Zancadas con mancuernas", typeEx: "Piernas", routines: ["Hipertrofia"] },
+  { name: "Curl de bíceps", typeEx: "Brazos", routines: ["Hipertrofia"] },
+  { name: "Fondos en paralelas", typeEx: "Brazos", routines: ["Hipertrofia"] },
 
-  { name: "Cinta de correr", typeEx: "Cardio", routine: "Cardio y resistencia" },
-  { name: "Burpees", typeEx: "Cardio", routine: "Cardio y resistencia" },
-  { name: "Salto a la soga", typeEx: "Cardio", routine: "Cardio y resistencia" },
+  { name: "Cinta de correr", typeEx: "Cardio", routines: ["Cardio y resistencia"] },
+  { name: "Burpees", typeEx: "Cardio", routines: ["Cardio y resistencia"] },
+  { name: "Salto a la soga", typeEx: "Cardio", routines: ["Cardio y resistencia"] },
 
-  { name: "Dominadas", typeEx: "Espalda", routine: null },
-  { name: "Abdominales crunch", typeEx: "Core", routine: null },
+  { name: "Dominadas", typeEx: "Espalda", routines: [] },
+  { name: "Abdominales crunch", typeEx: "Core", routines: [] },
 ];
 
 const seedExercises = async () => {
@@ -33,20 +33,10 @@ const seedExercises = async () => {
     return;
   }
 
-  for (const { routine: routineName, ...data } of exercises) {
-    let routineId = null;
-    if (routineName) {
-      const routine = await Routine.findOne({ where: { typeRoutine: routineName } });
-      if (!routine) {
-        console.log(`⚠️ No se encontró la rutina "${routineName}": ${data.name} queda sin rutina.`);
-      } else {
-        routineId = routine.id;
-      }
-    }
-
+  for (const { routines: nombresRutinas, ...data } of exercises) {
     const [exercise, created] = await Exercise.findOrCreate({
       where: { name: data.name },
-      defaults: { ...data, routineId, professorId: professor.id },
+      defaults: { ...data, professorId: professor.id },
     });
 
     console.log(
@@ -54,6 +44,15 @@ const seedExercises = async () => {
         ? `🏋️ Ejercicio creado: ${exercise.name}`
         : `✅ Ejercicio ya existía: ${exercise.name}`
     );
+
+    const rutinas = [];
+    for (const nombre of nombresRutinas) {
+      const routine = await Routine.findOne({ where: { typeRoutine: nombre } });
+      if (routine) rutinas.push(routine);
+      else console.log(`⚠️ No se encontró la rutina "${nombre}": ${data.name} no se agregó ahí.`);
+    }
+    // addRoutines no duplica: si el ejercicio ya estaba en esa rutina, lo deja como está
+    if (rutinas.length) await exercise.addRoutines(rutinas);
   }
 };
 
