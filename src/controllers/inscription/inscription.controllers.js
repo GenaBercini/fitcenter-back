@@ -49,6 +49,15 @@ const inscriptionController = {
         });
       }
 
+      // Las clases, los turnos y las rutinas son para clientes: el admin puede anotar a un
+      // cliente, pero ni él ni los instructores o profesores se pueden anotar a sí mismos
+      if (user.role !== "client") {
+        return res.status(403).json({
+          success: false,
+          message: "Solo los clientes se pueden anotar a clases, turnos y rutinas.",
+        });
+      }
+
       const necesarias = MEMBRESIA_NECESARIA[type];
       if (user.role === "client" && necesarias && !tieneMembresia(user, necesarias)) {
         return res.status(403).json({
